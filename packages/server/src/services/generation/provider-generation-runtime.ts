@@ -147,8 +147,16 @@ export function resolveGenerationParameters(args: GenerationParameterArgs): Reso
     }
     runtime.customParameters = mergeCustomParameters(runtime.customParameters, params.customParameters);
     if (params.enabledParameters) {
-      runtime.enabledParameters = { ...(runtime.enabledParameters ?? {}), ...params.enabledParameters };
-      for (const key of Object.keys(params.enabledParameters)) parameterSources[`send:${key}`] = source;
+      const mergedEnabled = { ...(runtime.enabledParameters ?? {}) };
+      for (const [key, value] of Object.entries(params.enabledParameters)) {
+        if (value === false && runtime.enabledParameters?.[key as keyof GenerationParameterSendMap] === true) {
+          const hasExplicitOverride = (params as Record<string, unknown>)[key] !== undefined;
+          if (!hasExplicitOverride) continue;
+        }
+        (mergedEnabled as Record<string, boolean>)[key] = value;
+        parameterSources[`send:${key}`] = source;
+      }
+      runtime.enabledParameters = mergedEnabled;
     }
     if (Array.isArray(params.stopSequences)) {
       runtime.stopSequences = params.stopSequences.map((value) => value.trim()).filter((value) => value.length > 0);
