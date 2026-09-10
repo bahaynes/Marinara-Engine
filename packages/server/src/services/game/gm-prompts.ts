@@ -784,6 +784,10 @@ export function buildGmSystemPrompt(ctx: GmPromptContext): string {
     gameBlockLines.push(
       `- Combat style: narrated. There is no battle screen, so narrate every fight yourself: base it on the actions the player writes, and decide the outcomes yourself${ctx.ruleset?.combat ? ", unless the notes on this turn already give them" : ""}.`,
     );
+  } else if (ctx.combatStyle === "triage") {
+    gameBlockLines.push(
+      `- Combat style: ATLS trauma-triage mini-game (in the spirit of a medical drama, not fantasy combat). "Combat" here means an ER patient case: a card/AP-based interface handles vitals, interventions, and diagnosis — narrate the aftermath from the result and do not resolve interventions or diagnoses yourself in prose. Only transition into a triage case when the scene has actually produced a trauma patient (an injury happens on-screen, an incoming case is announced, a patient already being discussed crashes, etc). If a patient's condition has already been substantially worked out through prose roleplay, don't force a fresh triage case on top of it as if it were a new incoming patient — either let it resolve narratively, or treat any triage case you do trigger as the direct continuation of that same patient, never a new unrelated one.`,
+    );
   }
   gameBlockLines.push(`</game>`);
   sections.push(...gameBlockLines);
@@ -2567,7 +2571,7 @@ export function buildGmFormatReminder(
             `- [map: kind="cave|dungeon|station" name="Name"] - when the party goes into a cave, a dungeon, a crypt, a sewer, a ruin or a ship or station deck it will explore room by room. The Engine makes a map of it and shows it; the party starts at its entrance. Never for a building in town. When they come back out, write [map: leave]. A place listed below as closed opens to the party only when the story reaches it. When it does, write [map: reveal name="Name"].${ctx.dungeonMap?.startsWith("MAP:") ? " The MAP block below is the map the party is on now: describe only what that map contains." : ""}`,
           ]
         : []),
-      `- [state: exploration|dialogue|combat|travel_rest] - only on actual mode transitions. ${narratedFights ? `Use [state: combat] when a fight starts, and another state when it ends.${ctx.ruleset?.combat ? NARRATED_FOES_GUIDE : ""}` : "If you're planning to use [state: combat], this tag ALWAYS has to be at the end of the turn, as it initiates a new combat generation and UI."}`,
+      `- [state: exploration|dialogue|combat|travel_rest] - only on actual mode transitions. Before emitting [state: combat], check the scene: if the party is mid-conversation, processing grief or emotional fallout, or otherwise not at a natural action beat, let that beat land first — don't interrupt an emotional or dialogue-driven moment to force a fight or trauma case unless the scene itself is producing the emergency right now (an attack lands, a patient crashes, etc). ${narratedFights ? `Use [state: combat] when a fight starts, and another state when it ends.${ctx.ruleset?.combat ? NARRATED_FOES_GUIDE : ""}` : "If you're planning to use [state: combat], this tag ALWAYS has to be at the end of the turn, as it initiates a new combat generation and UI."}`,
       `- [reputation: npc="Name" action="helped"] - when an NPC's tracked stance changes because of what happened. When two tracked people share a name, add id="..." (as listed) to say which one you mean.`,
       `- [party_change: character="Exact Character Name" change="add|remove"] - only when someone truly joins or leaves the party. Use remove when a party member dies, permanently departs, or is no longer traveling with the player.`,
       ...(ctx.mrpg

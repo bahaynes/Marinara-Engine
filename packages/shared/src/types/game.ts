@@ -27,8 +27,10 @@ export type GameGmMode = "standalone" | "character";
  * - `classic`: existing cinematic JRPG menu combat (GameCombatUI + combat.service).
  * - `tactical`: Fire Emblem / FFT style grid battle (tactical-combat feature engine).
  * - `narrated`: no battle screen; the Game Master tells the fight in the story.
+ * - `triage`: medical trauma triage encounters on the tactical-combat grid engine, reskinned
+ *   as stabilizing a patient instead of fighting an enemy.
  */
-export const BUILT_IN_GAME_COMBAT_STYLES = ["classic", "tactical", "narrated"] as const;
+export const BUILT_IN_GAME_COMBAT_STYLES = ["classic", "tactical", "narrated", "triage"] as const;
 export type BuiltInGameCombatStyle = (typeof BUILT_IN_GAME_COMBAT_STYLES)[number];
 
 /**
@@ -978,6 +980,10 @@ export interface CombatSummary {
   /** What a ruleset fight really ended on, in the ruleset's own numbers. Present only for a fight
    *  the ruleset resolved, and the recap is written from it instead of the shares above. */
   ruleset?: import("../features/ruleset-combat/types.js").RulesetEncounterSummary;
+  /** Triage-only: the actual patient/case identity, so the GM doesn't have to invent one for the aftermath. */
+  subjectName?: string;
+  /** Triage-only: human-readable outcome text (debrief label + detail), so the GM has the real framing. */
+  outcomeNote?: string;
 }
 
 // Cinematic Direction
