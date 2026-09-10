@@ -15,6 +15,7 @@ import { formatRuntimeBuild } from "./lib/runtime-build";
 import { registerClientRuntimeDiagnostics } from "./lib/client-runtime-diagnostics";
 import "./styles/globals.css";
 import { BUILD_COMMIT, IS_DEV_BUILD, RUNS_ON_PHONE } from "./lib/build-flags";
+import { registerTriageCombatStyle } from "./components/game/triage/triage-combat-style";
 
 // Installed capability clients can outlive the Engine build that produced
 // them. Older Conversation-game bundles contain classic JSX output that reads
@@ -26,6 +27,7 @@ registerClientRuntimeDiagnostics(formatRuntimeBuild(APP_VERSION, BUILD_COMMIT));
 // Prevent Chrome/Edge from sleeping this tab
 startKeepAlive();
 installCsrfFetchShim();
+registerTriageCombatStyle();
 // Auto-recover from stale-chunk dynamic-import failures (e.g. a lazy route that
 // 404s after an update) instead of surfacing "Failed to fetch dynamically
 // imported module" to the user.
