@@ -21,7 +21,7 @@ import { useConnections } from "../../hooks/use-connections";
 import { ConnectionSelect } from "../connections/ConnectionSelect";
 import { decisionUnavailableReason } from "../connections/DecisionDefaultControl";
 import { Select } from "../ui/Select";
-import { useChatMessageCount } from "../../hooks/use-chats";
+import { useChatMessageCount, useUpdateChatMetadata } from "../../hooks/use-chats";
 
 const fieldClass = "mari-chrome-field w-full rounded-lg px-3 py-2 text-xs disabled:opacity-50";
 const actionClass = "mari-chrome-control min-h-9 rounded-lg px-3 py-2 text-xs font-medium disabled:opacity-50";
@@ -47,6 +47,7 @@ export function AdvancedMemorySettings({
   characters,
   hasHistory = false,
   variant = "drawer",
+  looseScenes,
 }: {
   chatId: string;
   metadataSettings: unknown;
@@ -56,10 +57,13 @@ export function AdvancedMemorySettings({
   characters: MemoryCharacterOption[];
   hasHistory?: boolean;
   variant?: "drawer" | "wizard";
+  /** Fork: the chat's advancedMemoryLooseScenes; anything but a boolean follows the instance default. */
+  looseScenes?: unknown;
 }) {
   const { t } = useTranslation();
   const excerptHelpId = useId();
   const status = useAdvancedMemoryStatus(chatId);
+  const updateChatMetadata = useUpdateChatMetadata();
   const action = useAdvancedMemoryAction(chatId);
   const savedConnections = useConnections();
   const settings = status.data?.settings ?? normalizeAdvancedMemorySettings(metadataSettings);
@@ -550,6 +554,42 @@ export function AdvancedMemorySettings({
                 { value: "main", label: t("chat.advancedMemory.mainModel") },
               ]}
               onChange={(value) => save({ initialProcessingModel: value })}
+            />
+          </div>
+          <div className="block space-y-1 text-xs">
+            <span>{t("chat.advancedMemory.summaryThinking")}</span>
+            <Select
+              label={t("chat.advancedMemory.summaryThinking")}
+              value={settings.summaryReasoningEffort}
+              disabled={disabled}
+              className={fieldClass}
+              options={[
+                { value: "none", label: t("chat.advancedMemory.summaryThinkingOff") },
+                { value: "low", label: t("chat.advancedMemory.summaryThinkingLow") },
+                { value: "medium", label: t("chat.advancedMemory.summaryThinkingMedium") },
+                { value: "high", label: t("chat.advancedMemory.summaryThinkingHigh") },
+              ]}
+              onChange={(value) => save({ summaryReasoningEffort: value as "none" | "low" | "medium" | "high" })}
+            />
+          </div>
+          <div className="block space-y-1 text-xs">
+            <span>{t("chat.advancedMemory.sceneChecks")}</span>
+            <Select<"default" | "loose" | "strict">
+              label={t("chat.advancedMemory.sceneChecks")}
+              value={looseScenes === true ? "loose" : looseScenes === false ? "strict" : "default"}
+              disabled={disabled}
+              className={fieldClass}
+              options={[
+                { value: "default", label: t("chat.advancedMemory.sceneChecksDefault") },
+                { value: "loose", label: t("chat.advancedMemory.sceneChecksLoose") },
+                { value: "strict", label: t("chat.advancedMemory.sceneChecksStrict") },
+              ]}
+              onChange={(value) =>
+                updateChatMetadata.mutate({
+                  id: chatId,
+                  advancedMemoryLooseScenes: value === "default" ? null : value === "loose",
+                })
+              }
             />
           </div>
           {individual && (

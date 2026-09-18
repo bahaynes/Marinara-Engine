@@ -125,6 +125,14 @@ import { createGameWorldMaker } from "../services/game/game-world-maker.service.
 import { createGameHandEdits } from "../services/game/game-data-edit.service.js";
 import { createGameSceneMusic } from "../services/spotify/game-spotify-music.service.js";
 import { parseRoleplayCommands } from "../services/generation/roleplay-commands.js";
+import {
+  buildRerolledSwipeExtra,
+  buildRoleplayRerollMessages,
+  findLatestFailedRoleplayRoll,
+  readInspiration,
+  rerollRoleplayRoll,
+  splitAtRoll,
+} from "../services/game/inspiration.service.js";
 
 /** Route-level body ceiling for the experience-state import (#5405): the PUT's per-save formula
  *  (up to 6 raw bytes per stored UTF-16 unit, for \uXXXX escapes) scaled by the row cap, plus a

@@ -5639,15 +5639,9 @@ export function createGenerationRunner(
         // Game places its memory after the history, just before the turn reminder (below), so the
         // summary and recalled scenes that change each turn never sit in front of the cached history.
         if (advancedMemoryEnabled && !presetPlacedAdvancedMemory && chatMode !== "game") {
-          const historyIndex = finalMessages.findIndex((message) => message.contextKind === "history");
-          finalMessages.splice(
-            historyIndex < 0 ? finalMessages.length : historyIndex,
-            0,
-            ...advancedMemoryPlacements.map((placement) => ({
-              role: placement.role,
-              content: placement.token,
-              contextKind: "prompt" as const,
-            })),
+          insertAdvancedMemoryFallbacks(
+            finalMessages as Parameters<typeof insertAdvancedMemoryFallbacks>[0],
+            advancedMemoryPlacements,
           );
         }
         if (chatMode === "roleplay" && !resolvedPreset && !advancedMemoryEnabled) {
@@ -6475,10 +6469,11 @@ export function createGenerationRunner(
           );
           if (advancedMemoryEnabled)
             finalMessages.push(
+              // Fork: tagged like a depth-0 section so an impersonate keeps it out of the persona's earlier post.
               ...advancedMemoryPlacements.map((placement) => ({
                 role: placement.role,
                 content: placement.token,
-                contextKind: "prompt" as const,
+                contextKind: "injection" as const,
               })),
             );
           finalMessages.push({ role: "user" as const, content: formatReminder });
@@ -10219,6 +10214,7 @@ export function createGenerationRunner(
               [
                 buildRoleplayCommandsReminder({
                   metadata: chatMeta,
+                  sceneTitle: latestRoleplaySceneTitle(roleplayTimeline),
                   privateAvailable: roleplayPrivateAvailable,
                   mergedNarrator: roleplayMergedNarrator,
                   availableAgentIds: new Set(resolvedAgents.map((agent) => agent.type)),
@@ -10308,6 +10304,11 @@ export function createGenerationRunner(
               audienceCharacterIds:
                 chatMode === "game" && !input.impersonate ? [GAME_MASTER_MEMORY_READER_ID] : audienceCharacterIds,
               audienceMode: input.impersonate ? "owner" : undefined,
+              // Fork: on unless the chat sets advancedMemoryCacheWindow: false; a lapsed cache re-cuts below the cap.
+              cacheTtlMs:
+                chatMeta.advancedMemoryCacheWindow !== false
+                  ? (conn.anthropicExtendedCacheTtl === "true" ? 60 : 5) * 60_000
+                  : undefined,
               maxContext: effectiveMaxContext ?? connectionMaxContext,
               maxTokens,
               tools: gameToolConnection ? undefined : responderToolDefs,
@@ -10356,7 +10357,7 @@ export function createGenerationRunner(
             if (advancedMemoryEnabled) {
               if (advancedMemoryReceipt)
                 await advancedMemory.validatePrepared(input.chatId, advancedSourceMessages, advancedMemoryReceipt);
-              const messages = limitPastReasoningMetadata(candidateMessages, chatMeta);
+              let messages = limitPastReasoningMetadata(candidateMessages, chatMeta);
               maxContextForSend = followUp ? modelMaxContext : effectiveMaxContext;
               const budget = maxContextForSend
                 ? measureContextBudget(messages, {
@@ -10365,12 +10366,20 @@ export function createGenerationRunner(
                     tools: followUp ? followUp.tools : gameToolConnection ? undefined : responderToolDefs,
                   })
                 : undefined;
-              if (budget && !budget.fits)
-                throw new ContextFitError(
-                  followUp
-                    ? "This tool follow-up or continuation exceeds the model's context window. Reduce the tool result or reply space."
-                    : "Advanced Memory: the complete request exceeds the context cap. Reduce fixed prompt content, attachments or the reply reserve, or increase the cap.",
-                );
+              if (budget && !budget.fits) {
+                // The tool reserve covers normal rounds; an oversized result is shortened rather than
+                // trimming prepared memory.
+                const shrunk = shrinkToolResultsToFit(messages, budget.estimatedTokens - budget.inputBudget);
+                if (shrunk) {
+                  messages = shrunk;
+                } else {
+                  throw new ContextFitError(
+                    followUp
+                      ? "This tool follow-up or continuation exceeds the model's context window. Reduce the tool result or reply space."
+                      : "Advanced Memory: the complete request exceeds the context cap. Reduce fixed prompt content, attachments or the reply reserve, or increase the cap.",
+                  );
+                }
+              }
               finalPromptSent = messages;
               effectiveMaxTokensForSend = maxTokens;
               return messages;
