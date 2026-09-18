@@ -2910,6 +2910,7 @@ function RoleplaySetupWizard({
             variant="wizard"
             chatId={chat.id}
             metadataSettings={metadata.advancedMemory}
+            looseScenes={metadata.advancedMemoryLooseScenes}
             individual={metadata.groupChatMode === "individual"}
             characters={chatCharIds.map((id) => ({ id, name: charInfoMap.get(id)?.name ?? id }))}
             hasHistory={!!chat.lastMessageAt}
