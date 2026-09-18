@@ -97,6 +97,7 @@ import {
 import { hostsLiveRoom } from "../../multiplayer/generation-policy.js";
 import {
   ADVANCED_MEMORY_MARKER_TYPES,
+  insertAdvancedMemoryFallbacks,
   createAdvancedMemoryPlacement,
   resolveAdvancedMemoryPrompt,
   type AdvancedMemoryPlacement,
@@ -222,6 +223,7 @@ import {
   appendRoleplayPromptTail,
   appendRoleplayWhispers,
   buildRoleplayCommandsReminder,
+  latestRoleplaySceneTitle,
   buildRoleplayPersonalContext,
   latestRoleplayUserInput,
   parseRoleplayUserCommands,
@@ -1514,15 +1516,9 @@ export async function prepareDryRun(
     advancedMemoryPlacements = ADVANCED_MEMORY_MARKER_TYPES.map((type) =>
       createAdvancedMemoryPlacement(type, wrapFormat),
     );
-    const firstHistoryIndex = finalMessages.findIndex((message) => message.contextKind === "history");
-    finalMessages.splice(
-      firstHistoryIndex >= 0 ? firstHistoryIndex : finalMessages.length,
-      0,
-      ...advancedMemoryPlacements.map((placement) => ({
-        role: placement.role,
-        content: placement.token,
-        contextKind: "prompt" as const,
-      })),
+    insertAdvancedMemoryFallbacks(
+      finalMessages as Parameters<typeof insertAdvancedMemoryFallbacks>[0],
+      advancedMemoryPlacements,
     );
   }
 
@@ -1806,6 +1802,7 @@ export async function prepareDryRun(
       }),
       buildRoleplayCommandsReminder({
         metadata: chatMeta,
+        sceneTitle: latestRoleplaySceneTitle(endIndex >= 0 ? scopedMessages.slice(0, endIndex) : scopedMessages),
         characterId: allCharacterIds.length === 1 || individual ? target : null,
         privateAvailable: Boolean(target) && (allCharacterIds.length === 1 || individual),
         mergedNarrator: allCharacterIds.length > 1 && !individual,
@@ -1931,6 +1928,10 @@ export async function prepareDryRun(
           userMessage ||
           [...advancedMemorySourceMessages].reverse().find((message) => message.role === "user")?.content,
         readOnly: true,
+        cacheTtlMs:
+          chatMeta.advancedMemoryCacheWindow !== false
+            ? (conn.anthropicExtendedCacheTtl === "true" ? 60 : 5) * 60_000
+            : undefined,
         toProviderMessages: (messages) =>
           prepareProviderMessages(limitPastReasoningMetadata(toProviderMessages(messages), chatMeta)),
       });
