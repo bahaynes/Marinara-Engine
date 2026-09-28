@@ -923,6 +923,7 @@ export function inferToolPresentation(tool: WorkspaceToolCall): ToolPresentation
       "chat.diagnose": "Checking the last reply",
       // #10220: was the raw action, "Reading chat effective".
       "chat.effective": translate("mari.workCard.step.chatEffective"),
+      "chat.cacheReport": "Checking cache hits",
       "chat.messages": "Reading recent messages",
       "chat.updateMessage": "Fixing a reply",
       "character.get": "Reading character",
