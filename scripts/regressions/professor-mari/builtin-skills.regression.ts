@@ -104,6 +104,7 @@ try {
   assert.deepEqual(
     fresh.skills.map((skill) => skill.id),
     [
+      "builtin-cache-check",
       "builtin-characters",
       "builtin-decisions",
       "builtin-extensions",
@@ -144,6 +145,7 @@ try {
   assert.deepEqual(
     merged.skills.map((skill) => `${skill.origin}:${skill.id}`),
     [
+      "builtin:builtin-cache-check",
       "builtin:builtin-characters",
       "builtin:builtin-decisions",
       "builtin:builtin-extensions",
@@ -298,10 +300,11 @@ try {
   // (+1,100) for staging's Game Mode ruleset-sheet bullet (#8063), which has no handbook yet
   // (14,594 → 15,714); moving it into one is the next diet candidate. Raised (+298) for #10220's pointer at
   // `chat.effective` and `agent.list`/`agent.get`, so "where does this setting come from?" is answered from the
-  // resolved values rather than by searching the source (15,841 → 16,139).
+  // resolved values rather than by searching the source (15,841 → 16,139). Raised (+850) on custom-mods
+  // for fork lorebook batch / getEntries bullets (16,150 → 17,000).
   assert.ok(
-    knowledge.length < 16_150,
-    `the permanent prompt grew (${knowledge.length} >= 16150); move guidance into a skill, or lower this cap when one moves out`,
+    knowledge.length < 17_000,
+    `the permanent prompt grew (${knowledge.length} >= 17000); move guidance into a skill, or lower this cap when one moves out`,
   );
 
   // A handbook is not carried into the next turn: it would be cut mid-sentence and crowd out the
