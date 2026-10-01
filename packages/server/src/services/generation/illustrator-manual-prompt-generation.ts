@@ -10,8 +10,15 @@ import {
   buildCharacterNegativeTagsReferenceBlock,
   buildIllustratorAppearanceSources,
   NOVELAI_V5_MAX_CHARACTER_PROMPTS,
+  readComfyLayoutCharacterLimit,
 } from "../image/character-prompts.js";
-import { debugJson } from "../../lib/logger.js";
+import {
+  adaptManualIllustratorPromptForComfyLayout,
+  foldComfyLayoutSceneFields,
+  isComfyLayoutCharacterPromptInstruction,
+  rewriteIllustratorTemplateForComfyLayout,
+} from "../image/comfyui-layout-placeholders.js";
+import { debugJson, logger } from "../../lib/logger.js";
 import { messageTextWithImagesForLog } from "../../lib/log-redaction.js";
 import {
   agentRequestOptions,
@@ -137,7 +144,8 @@ function normalizeAspectRatio(value: unknown): ManualIllustratorPromptPlan["aspe
 }
 
 export function parseManualIllustratorPromptPlan(value: unknown): ManualIllustratorPromptPlan | null {
-  const record = parseRecord(value);
+  // custom-mods: a layout writer returns setting/lighting/props instead of prompt.
+  const record = foldComfyLayoutSceneFields(parseRecord(value));
   const prompt = readTrimmedString(record.prompt ?? record.imagePrompt ?? record.description);
   if (!prompt) return null;
   const characters = record.characters ?? record.visibleCharacters;
@@ -237,7 +245,14 @@ export function buildManualIllustratorPromptMessages(args: {
 }): ChatMessage[] {
   // Custom prompts may mix visual instructions with schemas or generation conditions.
   // Preserve them intact; the manual contract below overrides only when/how to return the prompt.
-  const promptModeInstruction = args.selectedPromptTemplate?.trim();
+  // custom-mods: on a ComfyUI layout workflow the writer returns people-free scene fields, not prompt.
+  const comfyLayout = isComfyLayoutCharacterPromptInstruction(args.characterPromptInstruction);
+  const comfyLayoutLimit = readComfyLayoutCharacterLimit(args.characterPromptInstruction);
+  const selectedTemplate = args.selectedPromptTemplate?.trim();
+  const promptModeInstruction =
+    comfyLayout && selectedTemplate
+      ? (rewriteIllustratorTemplateForComfyLayout(selectedTemplate, comfyLayoutLimit) ?? selectedTemplate)
+      : selectedTemplate;
   // Characters, persona, the current location, lorebook entries, summary and author notes follow
   // the Illustrator's Context Sources, exactly as in an automatic Illustrator run (#8246, #8251, #9426).
   const contextSources = args.contextSources ?? getAgentContextSources({ settings: {} });
@@ -268,7 +283,9 @@ export function buildManualIllustratorPromptMessages(args: {
           "</selected_illustrator_prompt_mode>",
         ].join("\n")
       : "No selected Illustrator prompt mode supplied; use one coherent scene illustration.",
-    MANUAL_ILLUSTRATION_SYSTEM_PROMPT,
+    comfyLayout
+      ? adaptManualIllustratorPromptForComfyLayout(MANUAL_ILLUSTRATION_SYSTEM_PROMPT, comfyLayoutLimit)
+      : MANUAL_ILLUSTRATION_SYSTEM_PROMPT,
     gameImageStylePrompt ? "" : buildIllustratorImageStyleInstructionBlock(args.styleInstruction),
     gameImageStylePrompt ? buildGameImageInstructionsBlock(gameImageStylePrompt) : "",
     buildLoreBlock(args.context, contextSources),
