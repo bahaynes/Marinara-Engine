@@ -65,6 +65,8 @@ import {
   resolveIllustratorImageConnectionId,
   resolveIllustratorPromptStyle,
 } from "../illustrator-background-generation.js";
+import { applyImageAgentContextExtensions } from "../../image/image-agent-comfy-extensions.js";
+import { loadIllustratorNpcCast } from "../../image/illustrator-npc-cast.js";
 import {
   runManualIllustratorRequest,
   resolveManualIllustratorCastNames,
@@ -285,6 +287,17 @@ export async function retryIllustratorClipCast(
       appearanceOverride: readIllustratorImageAppearanceOverride(agentContext.memory, identityId),
     });
   }
+  // custom-mods: card-less people (tracker portraits, NPC Registry).
+  chatCharacters.push(
+    ...(await loadIllustratorNpcCast({
+      chatId,
+      cards: chatCharacters.map((character) => ({
+        name: character.name,
+        appearance: character.appearanceOverride || character.appearance,
+      })),
+      presentCharacters: agentContext.gameState?.presentCharacters,
+    })),
+  );
   const personaRow = identitySource === "persona" && identityId ? await chars.getPersona(identityId, chatId) : null;
   const personaFields = personaFieldsOrNull(personaRow);
   const persona: IllustratorPersonaReference | null =
@@ -662,7 +675,11 @@ async function resolveRetryImagePromptContext(args: {
   if (imagePromptInstructions) memory._imagePromptInstructions = imagePromptInstructions;
   const writerReferences = await args.writerReferences?.(args.entry, imageConnection);
   if (writerReferences) memory[WRITER_REFERENCE_MEMORY_KEY] = writerReferences;
-  return { ...args.context, memory };
+  return applyImageAgentContextExtensions(
+    { ...args.context, memory },
+    args.entry.resolved.settings,
+    imageConnection?.comfyuiWorkflow,
+  );
 }
 
 /** What a retried text rewrite does to `currentText`. The rewrite chain and the apply step must agree.
