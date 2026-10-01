@@ -781,6 +781,7 @@ export function createGameSetup(db: DB, getActiveGenerations: () => Map<string, 
       gameId,
       gameSessionNumber: 1,
       gameSessionStatus: "setup",
+      gameLoreInTail: true,
       ...(setupConfig.autoTranslate !== undefined ? { autoTranslate: setupConfig.autoTranslate } : {}),
       ...(setupConfig.translationOutputTargetLang
         ? { translationOutputTargetLang: setupConfig.translationOutputTargetLang }

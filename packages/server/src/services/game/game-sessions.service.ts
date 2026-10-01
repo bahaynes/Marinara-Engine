@@ -253,6 +253,7 @@ export function createGameSessions(
         ...(formerHost ? { gameSoloOriginChatId: latestSession.id } : {}),
         gameSessionNumber: sessionNumber,
         gameSessionStatus: "ready",
+        gameLoreInTail: prevMeta.gameLoreInTail !== false,
         gameCurrentSessionStartedAt: new Date().toISOString(),
         gameActiveState: "exploration",
         gamePartyChatId: null,
