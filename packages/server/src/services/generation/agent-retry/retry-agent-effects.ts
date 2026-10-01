@@ -33,6 +33,21 @@ import {
 import { loadImageGenerationUserSettings, resolveIllustratorImageSize } from "../../image/image-generation-settings.js";
 import { compileImagePrompt } from "../../image/image-prompt-compiler.js";
 import {
+  bindIllustratorReferenceTokens,
+  filterToPresentCharacters,
+  readAgentComfyVariables,
+} from "../../image/image-agent-comfy-extensions.js";
+import {
+  comfyLayoutLookSourcesFromContext,
+  finishComfyLayoutBoxes,
+} from "../../image/comfyui-layout-placeholders.js";
+import {
+  buildIllustratorCastLookLines,
+  ensureIllustratorNpcPortraits,
+  isIllustratorNpcCastId,
+} from "../../image/illustrator-npc-cast.js";
+import { generateTrackerPortrait, trackerPortraitStyleProfileId } from "../../image/tracker-portrait.js";
+import {
   resolveSpatialLocationReferenceImage,
   SPATIAL_LOCATION_REFERENCE_PROMPT_LINE,
 } from "../../image/spatial-location-reference.js";
@@ -115,6 +130,7 @@ import {
   parseIllustratorBackgroundPlan,
   previewIllustratorSceneBackground,
   resolveIllustratorImageConnectionId,
+  resolveComfyLayoutCharacterPromptLimit,
 } from "../illustrator-background-generation.js";
 import { readManualIllustratorPickedCast } from "../illustrator-manual-prompt-generation.js";
 import {
@@ -863,12 +879,19 @@ export async function applyRetryResultEffects(args: {
             const imgModel = imgConnFull.model || "";
             const characterPromptLimit = supportsNovelAiCharacterPrompts(imgConnFull)
               ? resolveNovelAiCharacterPromptLimit(imgModel)
-              : 0;
-            const illustratorCharacterPrompts = readCharacterPrompts(
+              : resolveComfyLayoutCharacterPromptLimit(
+                  imgConnFull,
+                  typeof chat.metadata === "string" ? JSON.parse(chat.metadata) : (chat.metadata ?? {}),
+                );
+            // custom-mods: on a layout workflow the engine, not the writer, supplies each boxed character's looks.
+            const comfyLayoutActive = !supportsNovelAiCharacterPrompts(imgConnFull) && characterPromptLimit > 0;
+            const writerCharacterPrompts = readCharacterPrompts(
               illData,
               illCharacters.filter((name): name is string => typeof name === "string"),
               characterPromptLimit,
             );
+            // custom-mods: layout boxes are composed once the reference slots are known (below).
+            let illustratorCharacterPrompts = writerCharacterPrompts;
             if (illustratorCharacterPrompts.length > 0) {
               logger.debug(
                 "[retry-agents] Illustrator sending %d native NovelAI character caption(s): %s",
@@ -977,6 +1000,49 @@ export async function applyRetryResultEffects(args: {
                     getById: chars.getById,
                   }
                 : undefined;
+            // custom-mods (Illustrator 2): opt-in present-character gating and request-ordered refs.
+            const requestOrderedReferences = imagePromptAgent?.resolved.settings?.referenceOrder === "requested";
+            let requestedReferenceNames =
+              pickedCast ?? illCharacters.filter((name): name is string => typeof name === "string");
+            if (imagePromptAgent?.resolved.settings?.presentCharactersOnly === true) {
+              const presence = filterToPresentCharacters(
+                requestedReferenceNames,
+                agentContext.gameState?.presentCharacters,
+                clipCast.persona?.name ?? null,
+                agentContext.mainResponse,
+              );
+              if (presence.dropped.length > 0) {
+                logger.debug("[retry-agents] Illustrator dropped absent characters: %s", presence.dropped.join(", "));
+              }
+              requestedReferenceNames = presence.kept;
+            }
+            if (useAvatarRefs) {
+              // custom-mods: card-less people with known looks get a portrait before their first picture.
+              const cards = clipCast.chatCharacters.filter((entry) => !isIllustratorNpcCastId(entry.id));
+              const npcCast = await ensureIllustratorNpcPortraits({
+                chatId,
+                requestedNames: requestedReferenceNames,
+                cards: [
+                  ...cards.map((entry) => ({
+                    name: entry.name,
+                    appearance: entry.appearanceOverride || entry.appearance,
+                  })),
+                  ...(clipCast.persona ? [{ name: clipCast.persona.name }] : []),
+                ],
+                cast: clipCast.chatCharacters.filter((entry) => isIllustratorNpcCastId(entry.id)),
+                generate: (character) =>
+                  generateTrackerPortrait({
+                    db,
+                    connectionId: imgConnFull.id,
+                    chatId,
+                    styleProfileId: trackerPortraitStyleProfileId(chatMeta),
+                    character,
+                    includeOutfit: false,
+                  }),
+              });
+              clipCast.chatCharacters = [...cards, ...npcCast];
+              assertRetryActive();
+            }
             const referenceResolution = await resolveIllustratorCharacterReferences({
               charactersStore: chars,
               chatScope,
@@ -986,7 +1052,7 @@ export async function applyRetryResultEffects(args: {
               personaGallery: createPersonaGalleryStorage(db),
               // The same cast its clips use: the chat's characters, a character used as the user, and the persona.
               ...clipCast,
-              requestedNames: pickedCast ?? illCharacters.filter((name): name is string => typeof name === "string"),
+              requestedNames: requestedReferenceNames,
               promptText: [
                 [...agentContext.recentMessages].reverse().find((message) => message.role === "user")?.content ?? "",
                 imagePrompt,
@@ -1001,9 +1067,11 @@ export async function applyRetryResultEffects(args: {
               includeWardrobeExtras: imageConnectionTakesEntryPictures(imgConnFull),
               // A reference budget picks among all of them (#10227); without one the location keeps a slot.
               maxReferences: spatialLocationReferenceImage && referenceRoom === null ? 5 : 6,
+              orderByRequest: requestOrderedReferences,
             });
             assertRetryActive();
-            if (includeCharacterAppearance) {
+            // custom-mods: layout boxes already carry each character's looks.
+            if (includeCharacterAppearance && !comfyLayoutActive) {
               const appearanceBlock = buildIllustratorAppearanceAppendix({
                 sources: [
                   ...agentContext.characters.map((character) => ({
@@ -1048,6 +1116,18 @@ export async function applyRetryResultEffects(args: {
                 logger.debug("[retry-agents] Illustrator Added appearance for characters without native captions");
               }
             }
+            if (!comfyLayoutActive) {
+              // custom-mods: ensemble-card members and this turn's outfits.
+              const castLines = buildIllustratorCastLookLines({
+                sources: comfyLayoutLookSourcesFromContext(agentContext).cards,
+                visibleNames: requestedReferenceNames,
+                coveredNames: referenceResolution.appearanceNames,
+                trackerRows: agentContext.gameState?.presentCharacters,
+                includeLooks: includeCharacterAppearance && illustratorCharacterPrompts.length === 0,
+                includeOutfits: includeCharacterAppearance || useAvatarRefs,
+              });
+              if (castLines) fullPrompt += `\n\n${castLines}`;
+            }
             // Location, cast, then activated entries' pictures in what the cap leaves (#9698), where the connection
             // takes them; a NovelAI reference budget drops the least useful first (#10227). The stored scan does not
             // record which Outlets were used, so Outlet pictures stay out of a retry. "Reference pictures go to"
@@ -1056,6 +1136,7 @@ export async function applyRetryResultEffects(args: {
               location: spatialLocationReferenceImage,
               cast: useAvatarRefs ? referenceResolution.referencePictures : [],
               readLorebook:
+                !comfyLayoutActive &&
                 !subjectOnly &&
                 (!avatarReferencesOn || imageModelGetsReferences) &&
                 imageConnectionTakesEntryPictures(imgConnFull)
@@ -1071,18 +1152,21 @@ export async function applyRetryResultEffects(args: {
             });
             assertRetryActive();
             if (references.cast.length > 0) {
-              if (references.castLine && !suppressReferencePromptLine) fullPrompt += `\n\n${references.castLine}`;
+              // custom-mods: on a layout workflow each box is paired with its own slot instead.
+              if (references.castLine && !suppressReferencePromptLine && !comfyLayoutActive)
+                fullPrompt += `\n\n${references.castLine}`;
               logger.debug(
                 "[retry-agents] Illustrator sending %d character reference(s) for: %s",
                 references.cast.length,
                 references.cast.map((picture) => picture.name).join(", "),
               );
             }
-            if (references.locationKept) {
-              fullPrompt += `\n\n${SPATIAL_LOCATION_REFERENCE_PROMPT_LINE}`;
+            if (references.locationKept && !comfyLayoutActive) {
+              // Illustrator 2 names the location slot itself via [[location]].
+              if (!requestOrderedReferences) fullPrompt += `\n\n${SPATIAL_LOCATION_REFERENCE_PROMPT_LINE}`;
               logger.debug("[retry-agents] Illustrator sending the current Maps location reference image first");
             }
-            if (references.lorebookLine) {
+            if (references.lorebookLine && !comfyLayoutActive) {
               if (!suppressReferencePromptLine) fullPrompt += `\n\n${references.lorebookLine}`;
               logger.debug(
                 "[retry-agents] Illustrator sending %d lorebook reference(s) for: %s",
@@ -1093,6 +1177,34 @@ export async function applyRetryResultEffects(args: {
             if (references.images.length > 0) {
               referenceImages = references.images;
               referenceRoles = references.roles;
+            }
+            if (comfyLayoutActive) {
+              // custom-mods: box k is paired with reference image k on the workflow side.
+              const layout = finishComfyLayoutBoxes({
+                prompt: fullPrompt,
+                writerCharacterPrompts,
+                referenceImages: useAvatarRefs ? referenceResolution.referenceImages : [],
+                referenceNames: useAvatarRefs ? referenceResolution.referenceNames : [],
+                locationImage: spatialLocationReferenceImage,
+                source: imgSource,
+                lookSources: {
+                  ...comfyLayoutLookSourcesFromContext(agentContext),
+                  npcs: clipCast.chatCharacters.filter((entry) => isIllustratorNpcCastId(entry.id)),
+                },
+                logPrefix: "[retry-agents] Illustrator layout box",
+                bindPlainNames: requestOrderedReferences,
+              });
+              fullPrompt = layout.prompt;
+              illustratorCharacterPrompts = layout.characterPrompts;
+              referenceImages = layout.referenceImages;
+            } else {
+              fullPrompt = bindIllustratorReferenceTokens(fullPrompt, {
+                locationImage: spatialLocationReferenceImage,
+                referenceImages: useAvatarRefs ? referenceResolution.referenceImages : [],
+                referenceNames: useAvatarRefs ? referenceResolution.referenceNames : [],
+                source: imgSource,
+                bindPlainNames: requestOrderedReferences,
+              });
             }
 
             const compiledPrompt = compileImagePrompt({
@@ -1255,6 +1367,7 @@ export async function applyRetryResultEffects(args: {
                         height: imgHeight,
                         imageEndpointId: imgConnFull.imageEndpointId || undefined,
                         comfyWorkflow: (imgConnFull as any).comfyuiWorkflow || undefined,
+                        comfyVariables: readAgentComfyVariables(illData.comfyVariables),
                         imageDefaults,
                         quality: resolveConnectionImageQuality(imgConnFull),
                         referenceImages,
