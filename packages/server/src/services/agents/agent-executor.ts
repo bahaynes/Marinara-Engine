@@ -5,7 +5,13 @@ import {
   buildCharacterNegativeTagsReferenceBlock,
   buildIllustratorAppearanceSources,
   namesWithWrittenCaptionLooks,
+  readComfyLayoutCharacterLimit,
 } from "../image/character-prompts.js";
+import {
+  foldComfyLayoutSceneFields,
+  isComfyLayoutCharacterPromptInstruction,
+  rewriteIllustratorTemplateForComfyLayout,
+} from "../image/comfyui-layout-placeholders.js";
 import {
   measureContextBudget,
   type BaseLLMProvider,
@@ -472,6 +478,21 @@ export function buildAgentPromptMacroContext(
   };
 }
 
+/** Fork: swap the Illustrator's scene-prompt contract for setting/lighting/props on a ComfyUI layout workflow. */
+function applyComfyLayoutTemplate(template: string, context: AgentContext): string {
+  if (!isComfyLayoutCharacterPromptInstruction(context.memory?._illustratorCharacterPromptInstruction)) return template;
+  if (!template.includes('"shouldGenerate"')) return template;
+  const rewritten = rewriteIllustratorTemplateForComfyLayout(
+    template,
+    readComfyLayoutCharacterLimit(context.memory?._illustratorCharacterPromptInstruction),
+  );
+  if (rewritten === null) {
+    logger.warn("[illustrator] layout scene fields not applied: the Illustrator template is not the default wording");
+    return template;
+  }
+  return rewritten;
+}
+
 export function renderAgentPromptTemplate(
   template: string,
   settings: Record<string, unknown>,
@@ -479,7 +500,7 @@ export function renderAgentPromptTemplate(
   options: { escapeValues?: boolean; agentType?: string } = {},
 ): string {
   const values = options.escapeValues ? agentXmlValues : undefined;
-  const withSettingMacros = renderAgentSettingsMacros(template, settings, values?.encode);
+  const withSettingMacros = renderAgentSettingsMacros(applyComfyLayoutTemplate(template, context), settings, values?.encode);
   const rendered = resolveMacros(withSettingMacros, buildAgentPromptMacroContext(context, options, values?.encode), {
     trimResult: false,
     interpolatedValues: values,
@@ -4373,6 +4394,8 @@ function parseAgentResponse(
         }
       }
       let data = config.type === "cyoa" ? normalizeCyoaChoiceOutput(parsedData) : parsedData;
+      if (config.type === "illustrator" || customAgentHasCapability(config.settings, "trigger_image_generation"))
+        data = foldComfyLayoutSceneFields(data);
       // Single-group trackers tolerate
       // the incremental envelope at the root as well as under its key, then use
       // the usual merge/lock path (#7208).
