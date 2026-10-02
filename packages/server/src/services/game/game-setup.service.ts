@@ -777,6 +777,7 @@ export function createGameSetup(db: DB, getActiveGenerations: () => Map<string, 
       }
     }
     await chats.updateMetadata(sessionChat.id, {
+      ...newChatCacheDefaults("game"),
       ...sessionMeta,
       gameId,
       gameSessionNumber: 1,
