@@ -1,4 +1,5 @@
 import { readChatMetadataSecret } from "../utils/stored-secrets.js";
+import { newChatCacheDefaults } from "../services/generation/new-chat-cache-defaults.js";
 import { createRoomGameRuntime, type RoomGameRuntime } from "../services/multiplayer/game-runtime.js";
 import type { MultiplayerService } from "../services/multiplayer/service.js";
 import { guardSoloGameWrite } from "../services/multiplayer/pending-game-reply.js";
@@ -7489,6 +7490,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       }
     }
     await chats.updateMetadata(sessionChat.id, {
+      ...newChatCacheDefaults("game"),
       ...sessionMeta,
       gameId,
       gameSessionNumber: 1,
@@ -8555,6 +8557,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       const carryMeta = withoutSessionAdvancedMemory(previousSessionMeta);
 
       const sessionMeta = {
+        ...newChatCacheDefaults("game"),
         ...carryMeta,
         gameId,
         ...(formerHost ? { gameSoloOriginChatId: latestSession.id } : {}),

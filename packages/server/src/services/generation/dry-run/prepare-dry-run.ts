@@ -12,7 +12,6 @@
 // line; userMessage is then direction only, not a chat history turn.
 import {
   advancedMemoryDecisionDiagnosticsSchema,
-  applyContextMessageLimitWithPins,
   BUILT_IN_AGENTS,
   CHAT_SUMMARY_PROMPT_SETTINGS_KEY,
   DEFAULT_CONVERSATION_PROMPT,
@@ -58,6 +57,7 @@ import {
   resolveRegenerationGameStateAnchor,
   resolveVisibleGameStateAnchor,
   shouldEnableAgentsForGeneration,
+  applyContextWindow,
 } from "../../../routes/generate/generate-route-utils.js";
 import { isRecord } from "../../../utils/large-json.js";
 import {
@@ -75,6 +75,7 @@ import { getCapabilityPromptContextPackageIds } from "../../capability-packages/
 import { personaPromptFields, resolveChatUserIdentity } from "../../chat-user-identity.js";
 import { buildAwarenessBlock } from "../../conversation/awareness.service.js";
 import { buildImpersonateInstruction } from "../../conversation/impersonate-prompt.js";
+import { pullHistoryInjectionsIntoInstruction } from "../../prompt/impersonate-tail.js";
 import { characterNameLookup } from "../../conversation/roleplay-dm-thread.js";
 import { storyLinkOf } from "../../conversation/story-link.js";
 import { resolveConversationTimeZone } from "../../conversation/timezone.js";
@@ -563,7 +564,13 @@ export async function prepareDryRun(
     contextMessageLimit > 0 &&
     chatMessages.length > contextMessageLimit
   ) {
-    chatMessages = applyContextMessageLimitWithPins(chatMessages, contextMessageLimit, undefined, historyDropStep);
+    chatMessages = applyContextWindow(chatMessages, {
+      chatMode,
+      limit: contextMessageLimit,
+      chatMeta,
+      cacheTtlMs: (conn?.anthropicExtendedCacheTtl === "true" ? 60 : 5) * 60_000,
+      historyDropStep,
+    }).messages;
   }
   const promptIdleDuration = resolvePromptIdleDuration(chatMessages, { excludeMessageId: "__dryrun_user__" });
 
@@ -1499,7 +1506,7 @@ export async function prepareDryRun(
     const authorNotesDepth =
       typeof chatMeta.authorNotesDepth === "number" && Number.isFinite(chatMeta.authorNotesDepth)
         ? Math.max(0, Math.floor(chatMeta.authorNotesDepth))
-        : 4;
+        : 0;
     finalMessages = injectAtDepth(finalMessages as any, [
       { content: authorNotes, role: "system", depth: authorNotesDepth },
     ]) as any;
@@ -1625,7 +1632,10 @@ export async function prepareDryRun(
       personaName,
       personaDescription,
     });
-    finalMessages.push({ role: "user", content: impersonateInstruction });
+    // fork: keep depth injections and tracker context out of the history so the cached prefix stays append-only.
+    const pulled = pullHistoryInjectionsIntoInstruction(finalMessages, impersonateInstruction);
+    finalMessages = pulled.messages;
+    finalMessages.push({ role: "user", content: pulled.instruction });
   }
 
   // Optional post-processing: in preset mode, re-wrap conversation as <chat_history> + <last_message>.
