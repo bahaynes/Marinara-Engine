@@ -108,6 +108,7 @@ import { type CreateGameRequest } from "../services/multiplayer/game-runtime.js"
 import { GAME_SCENE_VIDEO_FILENAME_RE, createSceneVideos } from "../services/game/game-scene-media.js";
 import { selectSessionForNextStart } from "../services/game/session.service.js";
 import { createGameSetup } from "../services/game/game-setup.service.js";
+import { newChatCacheDefaults } from "../services/generation/new-chat-cache-defaults.js";
 import { createGameSessions } from "../services/game/game-sessions.service.js";
 import { createGameParty } from "../services/game/game-party.service.js";
 import { createGameStateActions } from "../services/game/game-state-actions.service.js";

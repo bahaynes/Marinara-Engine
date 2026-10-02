@@ -5172,7 +5172,7 @@ export function createGenerationRunner(
             ).trim()
           : "";
         if (authorNotes) {
-          const authorNotesDepth = (chatMeta.authorNotesDepth as number) ?? 4;
+          const authorNotesDepth = (chatMeta.authorNotesDepth as number) ?? 0;
           finalMessages = injectAtDepth(finalMessages, [
             { content: authorNotes, role: "system", depth: authorNotesDepth },
           ]);
@@ -6567,9 +6567,10 @@ export function createGenerationRunner(
           });
         }
 
-        // Inject cross-chat awareness (after persona info so it appears right before chat history)
+        // Inject cross-chat awareness
+        // Fork: other chats and the clock change it, so it follows the history instead of breaking its cached prefix.
         if (convoAwarenessBlock) {
-          insertBeforeFirstTurn(finalMessages, { role: "system", content: convoAwarenessBlock });
+          finalMessages.push({ role: "system", content: convoAwarenessBlock, contextKind: "injection" });
         }
 
         // Memory recall: semantic retrieval of relevant past conversation fragments
@@ -9104,7 +9105,10 @@ export function createGenerationRunner(
             personaName,
             personaDescription: resolvePromptMacros(personaDescription),
           });
-          finalMessages.push({ role: "user", content: impersonateInstruction });
+          // fork: keep depth injections and tracker context out of the history so the cached prefix stays append-only.
+          const pulled = pullHistoryInjectionsIntoInstruction(finalMessages, impersonateInstruction);
+          finalMessages = pulled.messages;
+          finalMessages.push({ role: "user", content: pulled.instruction });
         }
 
         const tailMessages = appendGenerationTailMessages(finalMessages, {

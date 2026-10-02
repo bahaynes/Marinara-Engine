@@ -248,6 +248,7 @@ export function createGameSessions(
       const carryMeta = withoutSessionAdvancedMemory(previousSessionMeta);
 
       const sessionMeta = {
+        ...newChatCacheDefaults("game"),
         ...carryMeta,
         gameId,
         ...(formerHost ? { gameSoloOriginChatId: latestSession.id } : {}),
