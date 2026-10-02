@@ -4450,6 +4450,8 @@ export function useGenerate() {
         let agentResultCount = 0;
         let trackerPatchCount = 0;
         let wardrobeChangeReceived = false;
+        // Image agents (custom ones included) never return tracker changes; don't expect any from them.
+        let trackerCandidateResultCount = 0;
         let spriteChangeReceived = false;
         let retryAgentEventGenerationId: string | null = null;
         const failedRetryFailures: Array<ReturnType<typeof toAgentFailure>> = [];
@@ -4518,6 +4520,8 @@ export function useGenerate() {
               }
               const shouldApplyVisibleResult = isActiveChat() && ownsVisibleSwipe;
               agentResultCount += 1;
+              const isImagePromptResult = result.resultType === "image_prompt";
+              if (!isImagePromptResult) trackerCandidateResultCount += 1;
 
               if (retryDebugMode) {
                 if (result.success) {
@@ -4598,7 +4602,7 @@ export function useGenerate() {
               }
               const bubble = result.success
                 ? (formatAgentBubble(result.agentType, result.agentName, result.data) ??
-                  formatRetryAgentActivityBubble(result, isTrackerRetry))
+                  formatRetryAgentActivityBubble(result, isTrackerRetry && !isImagePromptResult))
                 : null;
               if (shouldApplyVisibleResult && bubble) addThoughtBubble(result.agentType, result.agentName, bubble);
 
@@ -4916,7 +4920,7 @@ export function useGenerate() {
             toast.warning(translate("generation.agentRetry.noAgentsRan"));
           } else if (options?.trackerBackfill) {
             toast.success(translate("chat.trackers.backfill.completed"));
-          } else if (isTrackerRetry && trackerPatchCount === 0 && !wardrobeChangeReceived) {
+          } else if (isTrackerRetry && trackerCandidateResultCount > 0 && trackerPatchCount === 0 && !wardrobeChangeReceived) {
             toast.warning(translate("generation.agentRetry.noTrackerChanges"));
           } else {
             toast.success(translate("generation.agentRetry.done"));
