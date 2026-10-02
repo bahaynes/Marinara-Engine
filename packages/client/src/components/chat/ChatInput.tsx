@@ -38,7 +38,13 @@ import { useGenerate } from "../../hooks/use-generate";
 import { useCommitSpatialOwnerTurn } from "../../hooks/use-spatial-context";
 import { useApplyRegex } from "../../hooks/use-apply-regex";
 import { useInstalledCapabilityPackages } from "../../hooks/use-capability-packages";
-import { useCreateMessage, useDeleteMessage, useUpdateMessageExtra, chatKeys } from "../../hooks/use-chats";
+import {
+  useCreateMessage,
+  useDeleteMessage,
+  useUpdateMessageExtra,
+  chatKeys,
+  useServerGenerationActive,
+} from "../../hooks/use-chats";
 import { useDismiss } from "../../hooks/use-dismiss";
 import { isConnectionFlagTrue } from "../../lib/connection-filters";
 import { useConnections } from "../../hooks/use-connections";
@@ -295,9 +301,10 @@ export const ChatInput = memo(function ChatInput({
   const showStopButton = isStreaming || impersonateDraftWriting;
   /** The typed text of the slash command now running, which an impersonate draft's Undo gives back. */
   const slashSubmittedTextRef = useRef("");
+  const serverGenerationActive = useServerGenerationActive(mode === "conversation" ? null : activeChatId);
   const isInputBusy =
     isGenerationSendBlocked({
-      streamActive: hasActiveStream,
+      streamActive: hasActiveStream || serverGenerationActive,
       agentsProcessing: mode === "roleplay" ? false : interactionsLocked,
       backgroundIllustration: isBackgroundIllustration,
     }) || impersonateDraftWriting;
