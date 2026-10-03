@@ -7554,9 +7554,17 @@ export function createGenerationRunner(
                 link: char.wardrobeSpriteLink,
                 linkedFolderIds: char.wardrobeSpriteFolderIds,
               });
-              if (!sprites) continue;
-              const spriteCharacter = buildAvailableSpriteCharacter(char.id, char.name, sprites, spriteDisplayModes);
-              if (spriteCharacter) perChar.push(spriteCharacter);
+              if (sprites) {
+                const spriteCharacter = buildAvailableSpriteCharacter(char.id, char.name, sprites, spriteDisplayModes);
+                if (spriteCharacter) perChar.push(spriteCharacter);
+              } else if (char.avatarPath) {
+                perChar.push({
+                  characterId: char.id,
+                  characterName: char.name,
+                  expressions: [],
+                  expressionChoices: [],
+                });
+              }
             }
             const includePersonaSprite =
               !!userIdentityId &&
@@ -7581,6 +7589,13 @@ export function createGenerationRunner(
                   spriteDisplayModes,
                 );
                 if (spritePersona) perChar.push(spritePersona);
+              } else {
+                perChar.push({
+                  characterId: userIdentityId,
+                  characterName: personaName,
+                  expressions: [],
+                  expressionChoices: [],
+                });
               }
             }
             if (perChar.length > 0) {
@@ -15119,7 +15134,9 @@ export function createGenerationRunner(
             const availableSprites = agentContext.memory._availableSprites as
               Array<{ characterId: string; characterName: string; expressions: string[] }> | undefined;
             const rawExpressions = Array.isArray(spriteData.expressions) ? spriteData.expressions : [];
-            const validation = validateSpriteExpressionEntries(rawExpressions, availableSprites);
+            const validation = validateSpriteExpressionEntries(rawExpressions, availableSprites, {
+              allowDynamicExpressions: true,
+            });
             let validatedExpressions = validation.expressions as typeof spriteData.expressions;
             if (!Array.isArray(spriteData.expressions) && rawExpressions.length === 0) {
               logger.warn("[generate] Expression agent returned no expression entries — filling required targets");
@@ -15990,6 +16007,7 @@ export function createGenerationRunner(
               if (Array.isArray(spriteData.expressions)) {
                 const validation = validateSpriteExpressionEntries(spriteData.expressions, availableSprites, {
                   resolvedHandles: true,
+                  allowDynamicExpressions: true,
                 });
                 let validatedExpressions = validation.expressions as typeof spriteData.expressions;
                 for (const warning of validation.warnings) {
@@ -16021,6 +16039,20 @@ export function createGenerationRunner(
                 spriteData.expressions = validatedExpressions;
               }
               // The shared effect below saves the validated list (#9508).
+              // custom-mods: generate any expression not yet cached on disk (ephemeral-sprite.service.ts).
+              if (Array.isArray(spriteData.expressions)) {
+                const persistedExpressions = spriteData.expressions.filter(
+                  (entry): entry is { characterId: string; expression: string } =>
+                    typeof entry.characterId === "string" && typeof entry.expression === "string",
+                );
+                await generateMissingCharacterSprites(app.db, {
+                  expressions: persistedExpressions,
+                  characters: agentContext.characters,
+                  signal: agentSignal,
+                  onSprite: (event) => sendSseEvent(reply, event),
+                  onExpression: (data) => sendAgentResultEvent({ ...result, data }),
+                });
+              }
             }
 
             // Effects shared with the retry-agents route (CYOA choices, World State, the trackers, the sprite

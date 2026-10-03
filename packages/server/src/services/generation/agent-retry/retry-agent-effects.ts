@@ -46,7 +46,6 @@ import {
   ensureIllustratorNpcPortraits,
   isIllustratorNpcCastId,
 } from "../../image/illustrator-npc-cast.js";
-import { generateTrackerPortrait, trackerPortraitStyleProfileId } from "../../image/tracker-portrait.js";
 import {
   resolveSpatialLocationReferenceImage,
   SPATIAL_LOCATION_REFERENCE_PROMPT_LINE,
