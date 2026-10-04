@@ -548,6 +548,8 @@ export interface ChatMetadata {
   groupPublicFacesEnabled?: boolean;
   /** Roleplay: send the persona's Public Face, when it has one, in place of its card fields (#10252). */
   personaPublicFaceEnabled?: boolean;
+  /** Fork: individual roleplay turns share one prompt (all cards, fixed roles) so responders reuse one prompt cache. */
+  groupSharedPromptCache?: boolean;
   /** Group individual mode response order: "sequential" or "smart" (agent-decided) */
   groupResponseOrder?: GroupResponseOrder;
   /** When true/omitted, individual group turns append a responding-character instruction to the prompt. */
