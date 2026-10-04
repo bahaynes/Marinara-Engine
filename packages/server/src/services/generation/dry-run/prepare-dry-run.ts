@@ -58,6 +58,7 @@ import {
   resolveCharacterNameMap,
   resolveChatSpeakerNames,
   resolveGroupGenerationMode,
+  usesSharedGroupPromptCache,
   resolvePromptCharacterIdsForTarget,
   resolveRegenerationGameStateAnchor,
   resolveVisibleGameStateAnchor,
@@ -217,6 +218,7 @@ import {
   keptWindowStart,
   scopeIndividualGroupMessagesForTarget,
   toProviderMessages,
+  scopeSharedGroupMessagesForTarget,
 } from "../prompt-message-scope.js";
 import { resolveReasoningMacroValue } from "../provider-generation-runtime.js";
 import {
@@ -708,7 +710,14 @@ export async function prepareDryRun(
         ? (characterIds[0] ?? null)
         : null;
   const promptCharacterIds = resolvePromptCharacterIdsForTarget(characterIds, promptTargetCharacterId);
+  const sharedGroupPrompt = usesSharedGroupPromptCache(
+    chatMode,
+    dryRunGroupChatMode,
+    allCharacterIds.length,
+    chatMeta,
+  );
   const deferGroupPromptRegex =
+    !sharedGroupPrompt &&
     chatMode === "roleplay" &&
     allCharacterIds.length > 1 &&
     dryRunGroupChatMode === "individual" &&
@@ -720,6 +729,7 @@ export async function prepareDryRun(
   const promptCardTexts = createPromptCardTexts();
   const promptGroupResponseOrder = (chatMeta.groupResponseOrder as string) ?? "sequential";
   const deferCharacterMacros =
+    !sharedGroupPrompt &&
     characterIds.length > 1 &&
     dryRunGroupChatMode === "individual" &&
     (promptGroupResponseOrder !== "manual" || chatMode === "conversation") &&
@@ -1187,10 +1197,11 @@ export async function prepareDryRun(
   }
   mappedMessages = resolveHistoryMessageMacros(mappedMessages);
   const shouldPrefixGroupHistorySpeakers =
-    characterIds.length > 1 &&
-    chatMode !== "game" &&
-    dryRunGroupChatMode === "individual" &&
-    (chatMode === "conversation" || chatMeta.groupSpeakerNamesInHistory === true);
+    sharedGroupPrompt ||
+    (characterIds.length > 1 &&
+      chatMode !== "game" &&
+      dryRunGroupChatMode === "individual" &&
+      (chatMode === "conversation" || chatMeta.groupSpeakerNamesInHistory === true));
   if (shouldPrefixGroupHistorySpeakers && !deferGroupPromptRegex) {
     const characterNamesById = await resolveCharacterNameMap(allCharacterIds, (id) => chars.getById(id, chatId));
     mappedMessages = prefixGroupIndividualHistorySpeakers(mappedMessages, {
@@ -1668,6 +1679,13 @@ export async function prepareDryRun(
   ];
   clearUnusedRuntimeAgentSections(finalMessages, trackerSectionTokens);
 
+  if (sharedGroupPrompt && promptTargetCharacterId && !impersonate) {
+    finalMessages = scopeSharedGroupMessagesForTarget(
+      finalMessages,
+      promptTargetCharacterId,
+      [...historyMacroProfilesById].map(([id, profile]) => ({ ...profile, id, mesExample: profile.example })),
+    );
+  }
   if (deferGroupPromptRegex) {
     const regexScripts = await regexScriptsStore.list();
     const regexSpeakerNames = shouldPrefixGroupHistorySpeakers
