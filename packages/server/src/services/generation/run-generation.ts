@@ -3713,9 +3713,16 @@ export function createGenerationRunner(
           });
         const promptGroupResponseOrder = effectiveGroupResponseOrder;
         const promptGroupChatMode = groupGenerationMode;
+        const sharedGroupPrompt = usesSharedGroupPromptCache(
+          chatMode,
+          promptGroupChatMode,
+          allCharacterIds.length,
+          chatMeta,
+        );
         // Each responder sees other characters as user input. Keep shared history
         // untouched until those roles are scoped, including replies within this turn.
         const deferGroupPromptRegex =
+          !sharedGroupPrompt &&
           chatMode === "roleplay" &&
           allCharacterIds.length > 1 &&
           promptGroupChatMode === "individual" &&
@@ -3764,6 +3771,7 @@ export function createGenerationRunner(
           input.impersonate !== true;
         const characterAdvancedPromptIds = resolveCharacterAdvancedPromptIds(promptCharacterIds, chatMode, chatMeta);
         const deferCharacterMacros =
+          !sharedGroupPrompt &&
           characterIds.length > 1 &&
           promptGroupChatMode === "individual" &&
           (promptGroupResponseOrder !== "manual" || chatMode === "conversation") &&
@@ -3774,10 +3782,11 @@ export function createGenerationRunner(
           ? { resolveOptions: { deferCharacterMacros: "all" as const } }
           : {};
         const shouldPrefixGroupHistorySpeakers =
-          characterIds.length > 1 &&
-          chatMode !== "game" &&
-          promptGroupChatMode === "individual" &&
-          (chatMode === "conversation" || chatMeta.groupSpeakerNamesInHistory === true);
+          sharedGroupPrompt ||
+          (characterIds.length > 1 &&
+            chatMode !== "game" &&
+            promptGroupChatMode === "individual" &&
+            (chatMode === "conversation" || chatMeta.groupSpeakerNamesInHistory === true));
         // The preset's level counts only where the preset assembles the prompt, matching the parameters sent below.
         const promptReasoning = resolveReasoningMacroValue({
           connection: conn,
@@ -9911,7 +9920,7 @@ export function createGenerationRunner(
           );
           if (
             usesIndividualGroupGeneration &&
-            deferCharacterMacros &&
+            (deferCharacterMacros || sharedGroupPrompt) &&
             promptCharacterIds.length > 1 &&
             targetCharId &&
             lorebookPromptScanResult
@@ -9958,8 +9967,17 @@ export function createGenerationRunner(
             targetCharacterId: targetCharId,
             targetPromptPresetId: presetId ?? null,
           };
+          // A shared group prompt carries the responder's card and turn instruction in its final
+          // user message instead (scopeSharedGroupMessagesForTarget), so responders share one cache.
+          if (sharedGroupPrompt && targetCharId && !input.impersonate) {
+            gameAwareMessagesForGen = scopeSharedGroupMessagesForTarget(
+              gameAwareMessagesForGen,
+              targetCharId,
+              charInfo,
+            );
+          }
           const scopedMessagesForGen =
-            isGroupChat && usesIndividualGroupGeneration && targetCharId
+            isGroupChat && usesIndividualGroupGeneration && targetCharId && !sharedGroupPrompt
               ? scopeIndividualGroupMessagesForTarget(
                   gameAwareMessagesForGen,
                   targetCharId,
@@ -10000,7 +10018,7 @@ export function createGenerationRunner(
                 })
               : "",
           );
-          if (!deferGroupPromptRegex && !promptTargetCharacterId && targetCharId) {
+          if (!deferGroupPromptRegex && !sharedGroupPrompt && !promptTargetCharacterId && targetCharId) {
             applyRegexScriptsToPromptMessages(targetScopedMessagesForGen, regexScripts, {
               ...targetRegexOptions,
               targetedOnly: true,
@@ -13595,7 +13613,9 @@ export function createGenerationRunner(
 
         const generationGuideInstruction = buildGenerationGuideInstruction(input.generationGuide, promptMacroContext);
         const buildRoleplayCharacterInstruction = (charName: string) =>
-          groupTurnPromptEnabled && chatMode === "roleplay" ? `Respond ONLY as ${charName}.` : null;
+          groupTurnPromptEnabled && chatMode === "roleplay" && !sharedGroupPrompt
+            ? `Respond ONLY as ${charName}.`
+            : null;
 
         const mergedSpeaksOnlyTarget =
           !isGroupChat || Boolean(regenGroupChatIndividual) || mentionedConversationCharacters.length === 1;
