@@ -1,5 +1,6 @@
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from "@marinara-engine/shared";
 import { toast } from "sonner";
+import { ADMIN_SECRET_STORAGE_KEY } from "./api-client";
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -79,19 +80,23 @@ export function installCsrfFetchShim() {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-    const unsafeSameOriginApi = UNSAFE_METHODS.has(method) && isSameOriginApi(input);
+    const sameOriginApi = isSameOriginApi(input);
+    const unsafeSameOriginApi = UNSAFE_METHODS.has(method) && sameOriginApi;
+    // Package clients call their /api routes with plain fetch, so attach the stored admin secret for them.
+    const adminSecret = sameOriginApi ? window.localStorage.getItem(ADMIN_SECRET_STORAGE_KEY)?.trim() : "";
 
-    if (!unsafeSameOriginApi) {
+    if (!unsafeSameOriginApi && !adminSecret) {
       return nativeFetch(input, init);
     }
 
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    headers.set(CSRF_HEADER, CSRF_HEADER_VALUE);
+    if (unsafeSameOriginApi) headers.set(CSRF_HEADER, CSRF_HEADER_VALUE);
+    if (adminSecret && !headers.has("X-Admin-Secret")) headers.set("X-Admin-Secret", adminSecret);
     // The caller's init goes to fetch as is. Wrapping it in a new Request lost aborts on WebKit: the fetch follows that
     // Request's signal only weakly, so once the Request was garbage collected a cancel no longer stopped it (#9968).
     const response = await nativeFetch(input, { ...init, headers });
     // Fire-and-forget — never block the caller on toast logic.
-    void inspectForCsrf(response);
+    if (unsafeSameOriginApi) void inspectForCsrf(response);
     return response;
   };
 }
