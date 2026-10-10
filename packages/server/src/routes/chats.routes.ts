@@ -2094,14 +2094,29 @@ export async function chatsRoutes(app: FastifyInstance) {
           return notFound(reply, "Professor Mari message not found");
         }
       }
-      const updated = await storage.updateMessageContent(req.params.messageId, content, {
+      const before = await storage.getMessage(req.params.messageId);
+      const edited = await storage.updateMessageContent(req.params.messageId, content, {
         authored: true,
         mariPresetId: preset,
         mariReplyIds: replies.data,
       });
-      if (!updated && replies.data)
+      if (!edited && replies.data)
         return reply.status(409).send({ error: "The Professor Mari turn changed before the edit was saved." });
-      if (!updated) return notFound(reply, "Message not found");
+      if (!edited) return notFound(reply, "Message not found");
+      let updated = edited;
+      // Fork: hand edits are continuity data (how often a player had to fix the text). Keep the text from
+      // before the first hand edit, plus a count and the last time; the current text is the message itself.
+      if (before && before.content !== edited.content) {
+        const prior = parseExtra(before.extra).handEdit as { original?: string; count?: number } | undefined;
+        updated =
+          (await storage.updateMessageExtra(edited.id, {
+            handEdit: {
+              original: prior?.original ?? before.content,
+              count: (prior?.count ?? 0) + 1,
+              lastAt: new Date().toISOString(),
+            },
+          })) ?? edited;
+      }
       // An edited /dm reply edits its "Text from" card in the story too.
       if (updated.role === "assistant") {
         const syncedStoryChatId = await syncReplyCardToShownSwipe(req.params.chatId, req.params.messageId);
