@@ -1,5 +1,6 @@
 import type { DB } from "../../db/connection.js";
 import { logger } from "../../lib/logger.js";
+import { findTrackerContextInsertIndex } from "../../routes/generate/generate-route-utils.js";
 import {
   collectCapabilityPromptContext,
   type CapabilityPromptContextRequest,
@@ -115,7 +116,7 @@ function fallbackLoreText(
  * instructions to the system message later puts them in front of it, because the context fit cuts from the end.
  */
 export async function injectCapabilityContexts(
-  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string; contextKind?: string }>,
   request: CapabilityPromptContextRequest,
   db: DB,
   sectionTokens: ReadonlyMap<string, RuntimeAgentSectionTokens>,
@@ -171,10 +172,17 @@ export async function injectCapabilityContexts(
   );
   if (eventBlock) blocks.push(eventBlock);
   if (blocks.length > 0) {
-    const context = blocks.join("\n\n");
-    const systemMessage = messages.find((message) => message.role === "system");
-    if (systemMessage) systemMessage.content += "\n\n" + context;
-    else messages.unshift({ role: "system", content: context });
+    // Fork: unplaced package context changes most turns, so it goes beside the committed tracker
+    // context just before the last message; upstream appends it to the first system message,
+    // which rewrites the whole prompt cache from there on every change. When the last message is
+    // an assistant reply (impersonate), it goes after it: the provider caches history up to the
+    // last assistant message, so anything volatile must stay past that point.
+    const at = findTrackerContextInsertIndex(messages);
+    messages.splice(messages[at]?.role === "assistant" ? at + 1 : at, 0, {
+      role: "user",
+      content: blocks.join("\n\n"),
+      contextKind: "injection",
+    });
   }
   return { ...promptContext, restoredLorebookScans, eventBlock };
 }
