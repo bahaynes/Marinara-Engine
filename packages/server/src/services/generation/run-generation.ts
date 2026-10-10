@@ -13607,6 +13607,16 @@ export function createGenerationRunner(
           if (!agentContext.sequentialExecution) parallelPromise = pipeline.runParallel();
         }
 
+        // Warm a local server's prompt cache for post-processing agents while a hosted model
+        // writes. With a local main model the prefill would compete with the reply itself.
+        if (
+          !generationSignal.aborted &&
+          !agentContext.sequentialExecution &&
+          !canRefreshLocalContext({ ...conn, baseUrl })
+        ) {
+          pipeline.prefillPostAgents(resolveAgentContext);
+        }
+
         // Run generation
         // (firstSavedMsg/lastSavedMsg/collectedCommands/collectedOocMessages
         // are declared above the follow-up loop so they survive iterations.)
