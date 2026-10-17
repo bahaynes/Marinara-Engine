@@ -41,7 +41,7 @@ const contentSecurityPolicy = (connections: string) =>
     "worker-src 'self' blob:",
     "manifest-src 'self'",
   ].join("; ");
-const CONTENT_SECURITY_POLICY = contentSecurityPolicy("http: https: ws: wss:");
+const CONTENT_SECURITY_POLICY = contentSecurityPolicy("blob: http: https: ws: wss:");
 const PHONE_CONTENT_SECURITY_POLICY = contentSecurityPolicy("https: wss:");
 
 export function securityHeadersHook(_request: FastifyRequest, reply: FastifyReply, done: () => void) {
