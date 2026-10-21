@@ -2029,7 +2029,6 @@ export function ChatSettingsDrawer({
             </Section>
           )}
 
-
           {/* Card field alternatives — hidden when no card in this chat has any */}
           <CardFieldAlternativesSection chat={chat} characters={characters} personas={personas} />
 
@@ -2294,6 +2293,8 @@ export function ChatSettingsDrawer({
           {!isConversation && !isGame && (
             <ImpersonateSection
               presets={(presets ?? []) as Array<{ id: string; name: string; description?: string }>}
+              useChatPrompt={metadata.impersonateUseChatPrompt === true}
+              onUseChatPromptChange={(checked) => updateMeta.mutate({ id: chat.id, impersonateUseChatPrompt: checked })}
             />
           )}
 

@@ -2609,6 +2609,11 @@ export function createGenerationRunner(
         impersonateBlockAgents: input.impersonateBlockAgents,
       });
       const personaFieldSettings = await loadPersonaStatsFieldSettings(agentsStore);
+      // fork: with impersonateUseChatPrompt, an impersonate is built from the chat's own prompt
+      // (preset sections and agent context) so it shares the reply's prompt cache and sees the
+      // same context. chatEnableAgents still decides whether agents run on the impersonated turn.
+      const impersonateWithChatPrompt = input.impersonate === true && chatMeta.impersonateUseChatPrompt === true;
+      const promptEnableAgents = impersonateWithChatPrompt ? chatMeta.enableAgents === true : chatEnableAgents;
       const roleplayCommandAgentIds = new Set<string>();
       if (chatMode === "roleplay" && !input.impersonate) {
         if (isRoleplayCommandAllowed(chatMeta, "illustrate", null)) roleplayCommandAgentIds.add("illustrator");
@@ -2644,7 +2649,7 @@ export function createGenerationRunner(
         .filter((agentId) => !(gameSpotifyMusicEnabled && agentId === "spotify"));
       const customAgentImportsEnabled = (await getCustomAgentImportPolicy(db)).enabled;
       const allConfiguredPromptAgents =
-        (chatEnableAgents && rawChatActiveAgentIds.length > 0) || roleplayCommandAgentIds.size > 0
+        (promptEnableAgents && rawChatActiveAgentIds.length > 0) || roleplayCommandAgentIds.size > 0
           ? await agentsStore.list()
           : [];
       const skippedImportedPromptAgents = customAgentImportsEnabled
@@ -2961,7 +2966,7 @@ export function createGenerationRunner(
         chatPromptPresetId,
         connectionPromptPresetId: conn.promptPresetId,
         impersonate: input.impersonate,
-        impersonatePromptPresetId: input.impersonatePresetId,
+        impersonatePromptPresetId: impersonateWithChatPrompt ? null : input.impersonatePresetId,
       });
       let presetId: string | undefined;
       let resolvedPreset: Awaited<ReturnType<typeof presets.getById>> | null = null;
@@ -3664,7 +3669,7 @@ export function createGenerationRunner(
               })
             : activeChatSummary;
         const runtimeSectionEligibleAgentTypes = buildRuntimeAgentSectionEligibleTypes({
-          enableAgents: chatEnableAgents,
+          enableAgents: promptEnableAgents,
           activeAgentIds: chatActiveAgentIds,
           chatMode,
           configuredAgents: pipelineConfiguredPromptAgents.map((agent) => ({
@@ -3673,7 +3678,7 @@ export function createGenerationRunner(
             settings: agent.settings,
           })),
         });
-        const longTermMemoryListed = chatEnableAgents && chatActiveAgentIds.includes("long-term-memory");
+        const longTermMemoryListed = promptEnableAgents && chatActiveAgentIds.includes("long-term-memory");
         if (longTermMemoryListed) {
           runtimeSectionEligibleAgentTypes.add("long-term-memory");
         }
@@ -4454,7 +4459,7 @@ export function createGenerationRunner(
             chatSummaryLayout: activeChatSummarySource.layout,
             recalledSummaries: activeChatSummarySource.recalledSummaries,
             ...(advancedMemoryEnabled ? { advancedMemory: {}, deferAdvancedMemory: true } : {}),
-            enableAgents: chatEnableAgents,
+            enableAgents: promptEnableAgents,
             activeAgentIds: chatActiveAgentIds,
             activeLorebookIds: chatActiveLorebookIds,
             forcedLorebookEntryIds: ownerSpatialProjection?.lorebookEntryIds ?? [],
@@ -4479,7 +4484,8 @@ export function createGenerationRunner(
             idleDuration: promptIdleDuration,
             timeZone: promptTimeZone,
             impersonate: input.impersonate === true,
-            preserveImpersonatePresetSections: input.impersonate === true && presetSource === "impersonate",
+            preserveImpersonatePresetSections:
+              input.impersonate === true && (presetSource === "impersonate" || impersonateWithChatPrompt),
             impersonatePublicFaces,
             deferCharacterMacros,
             decisions: promptMacroContext.decisions,
@@ -8023,7 +8029,7 @@ export function createGenerationRunner(
 
         injectCommittedTrackerContext({
           messages: finalMessages,
-          chatEnableAgents,
+          chatEnableAgents: promptEnableAgents,
           activeAgentIds: chatActiveAgentIds,
           latestGameState,
           beholderState: latestBeholderState,
@@ -10251,8 +10257,15 @@ export function createGenerationRunner(
           let roleplayParsedLength = 0;
           const responderToolDefs =
             chatMode === "roleplay"
-              ? withRoleplayRollSchema(
-                  toolDefs?.filter((tool) => tool.function.name !== "roll_dice" || roleplayRollEnabled),
+              ? roleplayResponderToolDefs(
+                  toolDefs,
+                  {
+                    chatMode,
+                    impersonate: input.impersonate,
+                    chatMeta,
+                    callerId: roleplayCallerId,
+                    resolvedToolNames: chatResolvedToolNames,
+                  },
                   roleplayRollParticipants,
                 )
               : toolDefs;
@@ -10368,9 +10381,12 @@ export function createGenerationRunner(
             ...providerRuntime.chatParams,
           };
           const prepareProviderMessages = (messages: ChatMessage[]): ChatMessage[] =>
-            postProcessMessages(messages, providerMessageParameters, prefillTurn.endsOnPrefill, {
-              keepHistoryCacheBoundary: keepsHistoryCacheBoundary(conn, mainFallbackConnection),
-            });
+            postProcessMessages(
+              input.impersonate ? closeHistoryOnLastMessage(messages) : messages,
+              providerMessageParameters,
+              prefillTurn.endsOnPrefill,
+              { keepHistoryCacheBoundary: keepsHistoryCacheBoundary(conn, mainFallbackConnection) },
+            );
 
           let advancedMemoryReceipt: AdvancedMemoryReceipt | undefined;
           let advancedMemorySnapshot: AdvancedMemorySnapshot | undefined;
@@ -10399,7 +10415,8 @@ export function createGenerationRunner(
                   : undefined,
               maxContext: effectiveMaxContext ?? connectionMaxContext,
               maxTokens,
-              tools: gameToolConnection ? undefined : responderToolDefs,
+              tools:
+                gameToolConnection || (input.impersonate && !impersonateWithChatPrompt) ? undefined : responderToolDefs,
               query: currentInputMessages()
                 .slice(-4)
                 .map((message) => message.content)
@@ -12709,6 +12726,14 @@ export function createGenerationRunner(
           let clientGoneAtDelivery = clientDisconnected;
           const savedSwipeIndex = savedReply.savedSwipeIndex;
           await regeneratedSwipeSaved(savedMsg, savedSwipeIndex);
+          if (input.impersonate && savedMsg?.role === "user") {
+            await commitStateBeforeImpersonatedMessage({
+              chatId: input.chatId,
+              messageId: savedMsg.id,
+              listMessages: (chatId) => chats.listMessages(chatId) as never,
+              store: gameStateStore,
+            });
+          }
           const replyParts = savedReply.replyParts;
           fullResponse = savedReply.fullResponse;
           if (savedReply.continuedSource !== null) continuedMessageRewriteSource = savedReply.continuedSource;
