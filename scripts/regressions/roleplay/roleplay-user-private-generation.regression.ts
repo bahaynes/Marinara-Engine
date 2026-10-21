@@ -218,6 +218,8 @@ try {
     payload: { role: "user", content: '[whisper: character="Bob" text="SNEAK_SECRET"]' },
   });
   assert.equal(sneak.statusCode, 200, sneak.body);
+  // Fork: an impersonate closes the history on the last reply instead of marking it, so it shares a narrator's cache.
+  const impersonated = await preview(alice.id, { impersonate: true });
   const unseen = [
     await preview(alice.id),
     (await generate("Alice looks around.", alice.id), prompts.at(-1)!),
@@ -231,9 +233,10 @@ try {
   for (const id of [bob.id, narrator.id])
     assert((await preview(id)).includes("SNEAK_SECRET"), "recipient and narrator");
   assert(
-    (await preview(alice.id, { impersonate: true })).includes("SNEAK_SECRET"),
+    impersonated.includes("SNEAK_SECRET"),
     "the user's persona, as sender, keeps it while impersonating",
   );
+  assert.equal(impersonated.split("</last_message>").length, 1, "impersonation leaves the last reply unmarked");
   // A note the user shares on it with someone still reaches them.
   await chats.updateMessageExtra(sneak.json().id, { privateNote: "NOTE_FOR_ALICE", privateNoteRecipientId: alice.id });
   assert((await preview(alice.id)).includes("NOTE_FOR_ALICE"), "a shared note keeps its message");
