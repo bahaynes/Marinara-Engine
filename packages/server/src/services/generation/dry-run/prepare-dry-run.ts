@@ -76,7 +76,7 @@ import { getCapabilityPromptContextPackageIds } from "../../capability-packages/
 import { personaPromptFields, resolveChatUserIdentity } from "../../chat-user-identity.js";
 import { buildAwarenessBlock } from "../../conversation/awareness.service.js";
 import { buildImpersonateInstruction } from "../../conversation/impersonate-prompt.js";
-import { pullHistoryInjectionsIntoInstruction } from "../../prompt/impersonate-tail.js";
+import { closeHistoryOnLastMessage, pullHistoryInjectionsIntoInstruction } from "../../prompt/impersonate-tail.js";
 import { characterNameLookup } from "../../conversation/roleplay-dm-thread.js";
 import { storyLinkOf } from "../../conversation/story-link.js";
 import { resolveConversationTimeZone } from "../../conversation/timezone.js";
@@ -366,6 +366,8 @@ export async function prepareDryRun(
     ...(parseExtra(chat.metadata) as Record<string, unknown>),
     summaryEntries: await chats.getSummaryEntries(chat.id, chat.metadata),
   };
+  const impersonateWithChatPrompt = impersonate && chatMeta.impersonateUseChatPrompt === true;
+  const promptEnableAgents = impersonateWithChatPrompt ? chatMeta.enableAgents === true : undefined;
   const modelAccessPolicy = resolveModelAccessPolicy({
     provider: conn.provider,
     model: conn.model,
@@ -401,7 +403,7 @@ export async function prepareDryRun(
   let advancedMemoryPlacements: AdvancedMemoryPlacement[] = [];
   const dryRunActiveAgentIds = Array.isArray(chatMeta.activeAgentIds) ? (chatMeta.activeAgentIds as string[]) : [];
   const dryRunChatEnableAgents = shouldEnableAgentsForGeneration({
-    chatEnableAgents: chatMeta.enableAgents === true,
+    chatEnableAgents: promptEnableAgents ?? chatMeta.enableAgents === true,
     impersonate,
     impersonateBlockAgents: false,
   });
@@ -865,7 +867,7 @@ export async function prepareDryRun(
           chatPromptPresetId: chat.promptPresetId,
           connectionPromptPresetId: conn.promptPresetId,
           impersonate,
-          impersonatePromptPresetId: body.impersonatePresetId,
+          impersonatePromptPresetId: impersonateWithChatPrompt ? null : body.impersonatePresetId,
           requestPromptPresetId: body.presetId,
         },
         (candidate) => {
@@ -1305,7 +1307,8 @@ export async function prepareDryRun(
       lastGenerationType: promptLastGenerationType,
       idleDuration: promptIdleDuration,
       impersonate,
-      preserveImpersonatePresetSections: impersonate && effectivePresetSource === "impersonate",
+      preserveImpersonatePresetSections:
+        impersonate && (effectivePresetSource === "impersonate" || impersonateWithChatPrompt),
       impersonatePublicFaces,
       deferCharacterMacros,
       decisions: promptMacroContext.decisions,
@@ -1827,7 +1830,7 @@ export async function prepareDryRun(
   const keepHistoryCacheBoundary = keepsHistoryCacheBoundary(conn, mainFallbackConnection);
   const prepareProviderMessages = (messages: ChatMessage[]): ChatMessage[] => {
     return postProcessMessages(
-      messages,
+      impersonate ? closeHistoryOnLastMessage(messages) : messages,
       {
         ...(effectivePreset && !isStockMarinaraUniversalPreset(effectivePreset)
           ? parseStoredGenerationParameters(effectivePreset.parameters)
