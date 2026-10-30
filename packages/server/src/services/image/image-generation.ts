@@ -7,6 +7,8 @@ import { sleep } from "../../utils/sleep.js";
 import { createHmac, randomBytes } from "node:crypto";
 import { sha256Hex } from "../../utils/sha256.js";
 import { crc32Buffer } from "../../utils/crc32.js";
+import { copyFileSync, linkSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { inflateRawSync, inflateSync } from "node:zlib";
 import { WebSocket } from "undici";
 import { newId } from "../../utils/id-generator.js";
@@ -719,6 +721,25 @@ export function saveImageToDisk(
   const { filePath } = galleryImageDestination(chatId, effectiveExt, options);
   openMediaStore("gallery").writeSync(filePath, Buffer.from(base64, "base64"));
   return filePath;
+}
+
+/**
+ * Add an image file that already exists under the data dir to a chat's gallery as a hardlink, so the
+ * gallery and the original share one copy on disk. Gallery files are only ever replaced, never written
+ * in place, so neither name can change the other's image; deleting one leaves the other intact.
+ * Falls back to a copy where a hardlink isn't possible (another filesystem). Returns a path relative
+ * to data/gallery/.
+ */
+export function linkImageToDisk(chatId: string, sourcePath: string, ext: string): string {
+  const relative = `${chatId}/${newId()}.${ext}`;
+  const filePath = openMediaStore("gallery").pathOf(relative);
+  mkdirSync(dirname(filePath), { recursive: true });
+  try {
+    linkSync(sourcePath, filePath);
+  } catch {
+    copyFileSync(sourcePath, filePath);
+  }
+  return relative;
 }
 
 export function removeSavedImageFromDisk(filePath: string): void {

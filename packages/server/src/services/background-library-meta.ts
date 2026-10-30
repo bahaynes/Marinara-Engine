@@ -4,7 +4,8 @@ import { openMediaStore } from "../platform/media-store.js";
 import { isRecord } from "../utils/large-json.js";
 
 /** The file as written: entries are not checked, so a caller that needs clean tags shapes them itself. */
-export type BackgroundMeta = Record<string, { tags: string[] }>;
+/** custom-mods: chatId marks a generated background as that chat's own: other chats' background agents don't see it. */
+export type BackgroundMeta = Record<string, { tags: string[]; chatId?: string }>;
 
 const META_FILE = "meta.json";
 const library = (backgroundsDir: string) => openMediaStore("backgrounds", backgroundsDir);
