@@ -15869,6 +15869,19 @@ export function createGenerationRunner(
                   trackerBaseGameStateSnapshot ??
                   (allowLatestGameStateFallback ? await gameStateStore.getLatest(input.chatId) : null),
                 save: saveCharacters,
+                filterPresentCharacters: (chars) =>
+                  applyTrackerDepartureCheck({
+                    characters: chars,
+                    appSettings,
+                    connections,
+                    debugMode: requestDebug,
+                    signal: generationSignal,
+                    recentMessages: agentContext.recentMessages,
+                    personaName,
+                    impersonate: input.impersonate,
+                    response: agentCompletedResponse,
+                    skip: (character) => isManualTrackerCharacterId(character.characterId),
+                  }),
                 loadForBackgroundSave: async () => (await readTargetRow()) ?? trackerBaseGameStateSnapshot,
                 saveInBackground: saveCharacters,
                 drawPortrait: (character, { connectionId, includeOutfit }) =>

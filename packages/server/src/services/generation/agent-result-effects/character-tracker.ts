@@ -281,6 +281,7 @@ async function applyPresentCharacters(
     }
     const lockedPatch = applyTrackerFieldLocksToGameStatePatch({ presentCharacters: characters }, lockState);
     characters = Array.isArray(lockedPatch.presentCharacters) ? lockedPatch.presentCharacters : characters;
+    if (target.filterPresentCharacters) characters = await target.filterPresentCharacters(characters);
 
     // Read now, not when the run started: a picture can be picked while the agent answers.
     const readPicks = async () =>
