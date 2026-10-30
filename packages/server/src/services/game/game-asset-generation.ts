@@ -1361,8 +1361,16 @@ export async function generateChatBackground(req: ChatBackgroundGenRequest): Pro
   const baseSlug = safeGeneratedAssetSlug(req.locationSlug || req.sceneDescription.slice(0, 80), { maxBytes: 160 });
   if (!baseSlug) return null;
 
-  const placeSlug = `generated-${baseSlug}`;
+  let placeSlug = `generated-${baseSlug}`;
   if (!pathExists(CHAT_BACKGROUND_DIR)) makeFolderSync(CHAT_BACKGROUND_DIR);
+
+  // Another chat's background under the same slug isn't this chat's to reuse: render this chat its own.
+  // ponytail: compares chat ids, not stories (no chat storage here), so a sibling game session renders
+  // its own copy; the agent already sees the story's backgrounds via backgroundsVisibleToChat. Upgrade:
+  // pass a story check in from the callers.
+  const sameSlug = await latestGeneratedBackgroundPath(CHAT_BACKGROUND_DIR, placeSlug);
+  const sameSlugOwner = sameSlug ? readBackgroundMeta(CHAT_BACKGROUND_DIR)[basename(sameSlug)]?.chatId : undefined;
+  if (sameSlugOwner && sameSlugOwner !== req.chatId) placeSlug = `${placeSlug}-${safeGeneratedAssetSlug(req.chatId)}`;
 
   const previousPath = await latestGeneratedBackgroundPath(CHAT_BACKGROUND_DIR, placeSlug);
   if (previousPath && !req.force) return basename(previousPath);
@@ -1415,6 +1423,7 @@ export async function generateChatBackground(req: ChatBackgroundGenRequest): Pro
       for (const removed of replaced) delete meta[removed];
       meta[filename] = {
         tags: chatBackgroundTags(req, baseSlug),
+        ...(req.chatId ? { chatId: req.chatId } : {}),
       };
     });
     // A prompt override (or a prompt sent as written) replaces the tracker context, so the picture

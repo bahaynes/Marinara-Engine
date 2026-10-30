@@ -723,11 +723,32 @@ export function saveImageToDisk(
   return filePath;
 }
 
+/**
+ * Add an image file that already exists under the data dir to a chat's gallery as a hardlink, so the
+ * gallery and the original share one copy on disk. Gallery files are only ever replaced, never written
+ * in place, so neither name can change the other's image; deleting one leaves the other intact.
+ * Falls back to a copy where a hardlink isn't possible (another filesystem). Returns a path relative
+ * to data/gallery/.
+ */
+export function linkImageToDisk(chatId: string, sourcePath: string, ext: string): string {
+  const relative = `${chatId}/${newId()}.${ext}`;
+  const filePath = openMediaStore("gallery").pathOf(relative);
+  mkdirSync(dirname(filePath), { recursive: true });
+  try {
+    fs.linkSync(sourcePath, filePath); // throws in the phone build, which then copies
+  } catch {
+    copyFileSync(sourcePath, filePath);
+  }
+  return relative;
+}
+
 export function removeSavedImageFromDisk(filePath: string): void {
   openMediaStore("gallery").removeSync(filePath);
 }
 
 import type { StagedGalleryImage } from "@marinara-engine/shared";
+import fs, { copyFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 
 /** Noodle's staged images, inside the gallery folder so a promotion is a rename. */
 const NOODLE_STAGING_FOLDER = ".staging/noodle";

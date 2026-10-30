@@ -76,7 +76,7 @@ export async function addGeneratedIllustrationToGallery(opts: {
 
   try {
     const { ext, bytes: assetBuffer } = await readGeneratedIllustrationFile(assetPath);
-    const filePath = saveImageToDisk(opts.chatId, bytesToBase64(assetBuffer), ext);
+    const filePath = linkImageToDisk(opts.chatId, assetPath, ext);
     const fileSeed = opts.generation?.seed ?? readNovelAiPngSeed(assetBuffer) ?? undefined;
     const generation =
       opts.generation && opts.generation.seed === undefined && fileSeed !== undefined

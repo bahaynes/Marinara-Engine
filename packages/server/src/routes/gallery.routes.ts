@@ -498,6 +498,23 @@ export async function galleryRoutes(app: FastifyInstance) {
     },
   );
 
+  app.post<{ Params: { chatId: string; imageId: string } }>("/:chatId/images/:imageId/flag", async (req, reply) => {
+    const { chatId, imageId } = req.params;
+    if (!isValidChatId(chatId)) return reply.status(400).send({ error: "Invalid chatId" });
+    const input = flagGalleryImageSchema.parse(req.body);
+    if (!(await storage.getById(imageId, chatId))) return reply.status(404).send({ error: "Image not found" });
+    await storage.setFlag(imageId, chatId, { note: input.note, messageId: input.messageId ?? null });
+    return { success: true };
+  });
+
+  app.delete<{ Params: { chatId: string; imageId: string } }>("/:chatId/images/:imageId/flag", async (req, reply) => {
+    const { chatId, imageId } = req.params;
+    if (!isValidChatId(chatId)) return reply.status(400).send({ error: "Invalid chatId" });
+    if (!(await storage.getById(imageId, chatId))) return reply.status(404).send({ error: "Image not found" });
+    await storage.setFlag(imageId, chatId, null);
+    return { success: true };
+  });
+
   // Regenerate an existing image from its final request, optionally edited (#7767). The new image
   // replaces the old one wherever a message or storyboard frame shows it; the old one stays in the
   // gallery.

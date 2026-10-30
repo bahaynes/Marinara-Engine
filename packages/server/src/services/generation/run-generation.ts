@@ -7663,10 +7663,11 @@ export function createGenerationRunner(
               const exts = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"]);
               const files = listFolderSync(bgDir).filter((f: string) => exts.has(extname(f).toLowerCase()));
 
-              // Load metadata (tags)
+              // Load metadata (tags; chatId marks a generated background as one story's own)
               const meta = readBackgroundMeta(bgDir);
 
-              library = files.map((f: string) => ({ filename: f, tags: meta[f]?.tags ?? [] }));
+              const visible = await backgroundsVisibleToChat(files, meta, chat, (id) => chats.getById(id));
+              library = visible.map((f: string) => ({ filename: f, tags: meta[f]?.tags ?? [] }));
               if (currentBackground && isChatBackgroundWeatherVersion(currentBackground)) {
                 const plainName = await chatBackgroundPlainPicture(currentBackground);
                 if (plainName) agentContext.memory._currentBackground = plainName;
