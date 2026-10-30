@@ -980,6 +980,7 @@ export function createConnectionsStorage(db: DB) {
         decisionTimeoutMs: input.decisionTimeoutMs ?? null,
         imageInput: input.imageInput ?? null,
         imageTransparency: input.imageTransparency ?? null,
+        decisionThinking: input.decisionThinking ?? null,
         audioVoice: input.audioVoice ?? null,
         audioTimeoutMs: input.audioTimeoutMs ?? null,
         audioSoundEffects: String(input.audioSoundEffects ?? false),
@@ -1178,6 +1179,7 @@ export function createConnectionsStorage(db: DB) {
         updateFields.credentialsFromConnectionId = data.credentialsFromConnectionId;
       if (data.maxStateTokens !== undefined) updateFields.maxStateTokens = data.maxStateTokens;
       if (data.decisionTimeoutMs !== undefined) updateFields.decisionTimeoutMs = data.decisionTimeoutMs;
+      if (data.decisionThinking !== undefined) updateFields.decisionThinking = data.decisionThinking;
       if (data.name !== undefined) updateFields.name = data.name;
       if (data.provider !== undefined) updateFields.provider = data.provider;
       if (data.baseUrl !== undefined) updateFields.baseUrl = data.baseUrl;
@@ -1498,6 +1500,7 @@ export function createConnectionsStorage(db: DB) {
         decisionTimeoutMs: source.decisionTimeoutMs,
         imageInput: source.imageInput,
         imageTransparency: source.imageTransparency,
+        decisionThinking: source.decisionThinking,
         audioVoice: source.audioVoice,
         audioTimeoutMs: source.audioTimeoutMs,
         audioSoundEffects: source.audioSoundEffects,
