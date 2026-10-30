@@ -7,8 +7,8 @@
 import { decryptCustomHeaders } from "../../utils/stored-secrets.js";
 import { sleep } from "../../utils/sleep.js";
 import { createHash, createHmac, randomBytes, randomUUID } from "crypto";
-import { existsSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "fs";
-import { dirname } from "path";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "fs";
+import { dirname, join } from "path";
 import { inflateRawSync, inflateSync } from "zlib";
 import { WebSocket } from "undici";
 import { newId } from "../../utils/id-generator.js";
@@ -733,6 +733,26 @@ export function saveImageToDisk(
   mkdirSync(dirname(absolutePath), { recursive: true });
   writeFileAtomicSync(absolutePath, Buffer.from(base64, "base64"));
   return filePath;
+}
+
+/**
+ * Add an image file that already exists under the data dir to a chat's gallery as a hardlink, so the
+ * gallery and the original share one copy on disk. Gallery files are only ever replaced, never written
+ * in place, so neither name can change the other's image; deleting one leaves the other intact.
+ * Falls back to a copy where a hardlink isn't possible (another filesystem). Returns a path relative
+ * to data/gallery/.
+ */
+export function linkImageToDisk(chatId: string, sourcePath: string, ext: string): string {
+  const dir = resolveInside(GALLERY_DIR, chatId);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  const filename = `${newId()}.${ext}`;
+  const filePath = resolveInside(GALLERY_DIR, join(chatId, filename));
+  try {
+    linkSync(sourcePath, filePath);
+  } catch {
+    copyFileSync(sourcePath, filePath);
+  }
+  return `${chatId}/${filename}`;
 }
 
 export function removeSavedImageFromDisk(filePath: string): void {

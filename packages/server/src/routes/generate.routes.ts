@@ -1201,6 +1201,7 @@ import {
   shouldDeferExpressionAgentEvent,
 } from "../services/generation/agent-event-dispatcher.js";
 import { findLastUserMessageIdBefore } from "../services/generation/message-history.js";
+import { backgroundsVisibleToChat } from "../services/backgrounds/background-ownership.js";
 import {
   activeTextRewriteRunAgents,
   explicitlyRequestsTextRewrite,
@@ -7509,8 +7510,8 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               const exts = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"]);
               const files = readdirSync(bgDir).filter((f: string) => exts.has(extname(f).toLowerCase()));
 
-              // Load metadata (tags)
-              let meta: Record<string, { tags: string[] }> = {};
+              // Load metadata (tags; chatId marks a generated background as one story's own)
+              let meta: Record<string, { tags: string[]; chatId?: string }> = {};
               const metaPath = join(bgDir, "meta.json");
               if (existsSync(metaPath)) {
                 try {
@@ -7520,7 +7521,8 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
                 }
               }
 
-              library = files.map((f: string) => ({ filename: f, tags: meta[f]?.tags ?? [] }));
+              const visible = await backgroundsVisibleToChat(files, meta, chat, (id) => chats.getById(id));
+              library = visible.map((f: string) => ({ filename: f, tags: meta[f]?.tags ?? [] }));
               if (currentBackground && isChatBackgroundWeatherVersion(currentBackground)) {
                 const plainName = chatBackgroundPlainPicture(currentBackground);
                 if (plainName) agentContext.memory._currentBackground = plainName;
