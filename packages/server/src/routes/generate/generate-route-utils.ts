@@ -1032,6 +1032,17 @@ function mergeTrackerStats(previous: unknown, next: unknown) {
   ];
 }
 
+/** Models send null or drop these fields without meaning "clear": a known appearance or outfit stays. */
+function carryTrackerCharacterLooks(character: Record<string, unknown>, previous: Record<string, unknown> | null) {
+  for (const field of ["appearance", "outfit"]) {
+    const value = character[field];
+    const known = previous?.[field];
+    if (!(typeof value === "string" && value.trim()) && typeof known === "string" && known.trim()) {
+      character[field] = known;
+    }
+  }
+}
+
 export type TrackerCharacterCardIdentity = CharacterCardCastSource & {
   id: string;
   name: string;
@@ -1751,13 +1762,16 @@ export function collectLatestTrackerCharacters<Snapshot extends { presentCharact
         const becomesCard = card && key === groupOf(row) && isNpcRow(row);
         person = {
           // A row without an id keeps its name as written: its hidden fields are keyed by it.
-          row: becomesCard ? { ...toCardRow(row, card), ...(id ? {} : { name: row.name }) } : row,
+          row: becomesCard ? { ...toCardRow(row, card), ...(id ? {} : { name: row.name }) } : { ...row },
           snapshot: snapshots[turn]!,
           ids: [],
           // The ids the model made up for an NPC don't become the card's.
           modelIds: becomesCard || !Array.isArray(row.idAliases) ? [] : row.idAliases,
         };
         people.set(key, person);
+      } else if (trackerCharacterNameKey(person.row) === trackerCharacterNameKey(row)) {
+        // Fork: the newest row may have lost its looks; an older row of the same character can still supply them.
+        carryTrackerCharacterLooks(person.row, row);
       }
       if (id) person.ids.push((row.characterId as string).trim());
     }
@@ -2026,12 +2040,26 @@ export function preserveTrackerCharacterUiFields(
 ): Set<Record<string, unknown>> {
   const matchedCharacters = new Set<Record<string, unknown>>();
   const findPrevious = buildTrackerCharacterLookup(previousCharacters);
+  const previousByName = new Map<string, Record<string, unknown>>();
+  const previousNameCounts = new Map<string, number>();
+  for (const prev of previousCharacters) {
+    const prevName = trackerCharacterNameKey(prev);
+    if (!prevName) continue;
+    previousNameCounts.set(prevName, (previousNameCounts.get(prevName) ?? 0) + 1);
+    previousByName.set(prevName, prev);
+  }
 
   for (const character of nextCharacters) {
     const previous = findPrevious(character);
     if (previous) matchedCharacters.add(character);
     for (const field of options.keepFields ?? []) {
       if (character[field] === undefined && previous?.[field] !== undefined) character[field] = previous[field];
+    }
+    const name = trackerCharacterNameKey(character);
+    // Name must agree: models mislabel characterId, and another character's looks are worse than blank ones.
+    if (name) {
+      carryTrackerCharacterLooks(character, previous && trackerCharacterNameKey(previous) === name ? previous : null);
+      carryTrackerCharacterLooks(character, previousNameCounts.get(name) === 1 ? previousByName.get(name)! : null);
     }
     const previousPortraitFocusX = previous?.portraitFocusX;
     const previousPortraitFocusY = previous?.portraitFocusY;
