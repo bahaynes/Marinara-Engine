@@ -1,5 +1,6 @@
 import { roomAgentAllowed } from "../multiplayer/generation-policy.js";
 import { resolvePersonaStatBars } from "./persona-stat-bars.js";
+import { buildBlankWorldStateRequest, placeWorldStateRows } from "./world-state-rows.js";
 import {
   buildCharacterAppearanceReferenceBlock,
   buildCharacterNegativeTagsReferenceBlock,
@@ -3799,6 +3800,11 @@ function buildAgentExtras(
     rules.push("Tracker capability: tracker_incremental_updates: supported. Existing array output remains supported.");
   }
 
+  if (agentTypes.includes("world-state")) {
+    const blankWorldState = buildBlankWorldStateRequest(context.gameState);
+    if (blankWorldState) turn.push(blankWorldState);
+  }
+
   const gameImageStylePrompt = gameImageStylePromptFor(context);
 
   if (imageCapable && !gameImageStylePrompt) {
@@ -4365,6 +4371,7 @@ function parseAgentResponse(
       // Single-group trackers tolerate
       // the incremental envelope at the root as well as under its key, then use
       // the usual merge/lock path (#7208).
+      if (config.type === "world-state") data = placeWorldStateRows(data);
       const rowsKey = SINGLE_GROUP_TRACKER_KEYS[resultType];
       if (rowsKey && isTrackerRowsUpdate(data) && !(rowsKey in data)) {
         const { updates, removed } = data;
