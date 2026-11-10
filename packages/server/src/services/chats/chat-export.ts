@@ -92,6 +92,7 @@ const EXPORT_REASONING_EXTRA_KEYS = new Set(["thinking", "reasoning", "reasoning
 const INTERNAL_EXPORT_EXTRA_KEYS = new Set([
   "advancedMemoryReceipt",
   "cachedPrompt",
+  "cachedPromptStored",
   "chatCompletionsReasoning",
   "chatSummaryFingerprint",
   "contextInjections",

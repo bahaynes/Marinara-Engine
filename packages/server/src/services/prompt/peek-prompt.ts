@@ -2,6 +2,7 @@
 import { readPeekPromptParts, type PeekPromptPart } from "./peek-injected-parts.js";
 import { activeWardrobeOutfitText } from "@marinara-engine/shared";
 import { logger } from "../../lib/logger.js";
+import { readPromptSidecar } from "../storage/prompt-sidecar.js";
 import { cardPromptText, sendsPersonaPublicFace } from "./card-text.js";
 import {
   DECISION_PROMPT_QUESTION_LIMIT_SETTINGS_KEY,
@@ -228,8 +229,12 @@ export async function peekChatPrompt(
     generationInfo?: Record<string, unknown>;
     gameToolPlanning?: GameToolPlanningInfo;
   } | null> => {
-    const cachedPrompt = Array.isArray(extra.cachedPrompt)
+    // custom-mods: the prompt is in its own file (prompt-sidecar.ts); rows not yet migrated still hold it inline.
+    const storedPrompt = Array.isArray(extra.cachedPrompt)
       ? extra.cachedPrompt
+      : await readPromptSidecar(extra.cachedPromptStored);
+    const cachedPrompt = Array.isArray(storedPrompt)
+      ? storedPrompt
           .map((entry) => {
             if (!isRecord(entry) || typeof entry.role !== "string" || typeof entry.content !== "string") {
               return null;
