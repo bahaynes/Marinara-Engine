@@ -1,6 +1,7 @@
 import { roomAgentAllowed } from "../multiplayer/generation-policy.js";
 import { resolvePersonaStatBars } from "./persona-stat-bars.js";
 import { buildBlankWorldStateRequest, placeWorldStateRows } from "./world-state-rows.js";
+import { buildBlankCharacterLooksRequest } from "./character-tracker-looks.js";
 import {
   buildCharacterAppearanceReferenceBlock,
   buildCharacterNegativeTagsReferenceBlock,
@@ -3803,6 +3804,11 @@ function buildAgentExtras(
   if (agentTypes.includes("world-state")) {
     const blankWorldState = buildBlankWorldStateRequest(context.gameState);
     if (blankWorldState) turn.push(blankWorldState);
+  }
+
+  if (agentTypes.includes("character-tracker")) {
+    const blankLooks = buildBlankCharacterLooksRequest(context.gameState);
+    if (blankLooks) turn.push(blankLooks);
   }
 
   const gameImageStylePrompt = gameImageStylePromptFor(context);
