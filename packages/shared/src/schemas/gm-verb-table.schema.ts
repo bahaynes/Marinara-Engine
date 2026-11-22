@@ -50,6 +50,8 @@ export const RESERVED_GM_TAG_NAMES = Object.freeze([
   "act",
   "action",
   "ambient",
+  // custom-mods: a Roleplay reply's weapon attack (roleplay-attack.service.ts).
+  "attack",
   "bg",
   "book",
   "branch",
