@@ -1939,6 +1939,8 @@ export function buildRulesetRoleplayReminder(args: {
   checks?: boolean;
   /** custom-mods: foes wounded by earlier [attack:] tags, one line each. */
   woundedFoes?: string[];
+  /** custom-mods: Game Mode's inventory, told as the Game Master is told it. */
+  inventory?: GmInventoryPromptContext;
 }): string {
   const { ruleset } = args;
   const lines = [
@@ -1962,6 +1964,10 @@ export function buildRulesetRoleplayReminder(args: {
         ]
       : []),
     ...renderRulesetSheetSection(ruleset, args.sheetBlocks, false),
+    // custom-mods: every character carries their own bag, as in Game Mode.
+    ...(args.inventory
+      ? [``, `INVENTORY:`, ...gmInventoryTagLines(args.inventory), ...gmInventoryListLines(args.inventory, true, false)]
+      : []),
   ];
   if (args.playerAsksRest) {
     lines.push(
@@ -2015,6 +2021,240 @@ export function rulesetRestAskedFor(
 
 /** What a party member's sheet block says when they are dead on it (see `renderGameRulesetSheetBlocks`). */
 export const RULESET_SHEET_DEAD_MARK = "\nDEAD: healing, rest and potions do nothing for them";
+
+/** custom-mods: the inventory fields of the Game Master's context. A Roleplay chat pinned to a ruleset
+ *  reads them too, so Game Mode's bags and [inventory:] tags are told the same way in both modes. */
+export type GmInventoryPromptContext = Pick<
+  GmPromptContext,
+  | "rulesetLayerOptions"
+  | "playerName"
+  | "playerBagName"
+  | "playerInventory"
+  | "partyInventory"
+  | "inventoryItemFacts"
+  | "inventoryFakeNames"
+  | "inventoryBearers"
+  | "inventoryPurses"
+> & {
+  ruleset?: import("@marinara-engine/shared").RulesetDefinition;
+  kitItems?: import("@marinara-engine/shared").RulesetDefinition;
+  rulesetSheetBlocks?: string[];
+};
+
+/** custom-mods: what each bag holds, for the prompt (moved out of `buildGmFormatReminder`). */
+export function gmInventoryListLines(
+  ctx: GmInventoryPromptContext,
+  hasParty: boolean,
+  partyDirected: boolean,
+): string[] {
+  const lines: string[] = [];
+  // A nicknamed item is shown with its own name too, which is how the Game Master can also name it.
+  // A fake is named as the party sees it, with the truth beside it for the Game Master alone.
+  const inventoryName = (item: { name?: unknown; ownName?: unknown; truly?: unknown } | undefined) => {
+    const name = normalizePromptText(item?.name);
+    const own = normalizePromptText(item?.ownName);
+    const shown = name && own && own.toLowerCase() !== name.toLowerCase() ? `${name} (${own})` : name;
+    if (!shown || typeof item?.truly !== "string") return shown;
+    const truly = normalizePromptText(ctx.inventoryFakeNames?.[item.truly]) || item.truly;
+    return `${shown} (FAKE: really ${truly})`;
+  };
+  // A ruleset item also says what it is, from its ruleset: category, rarity, tags and visible stats;
+  // a fake says what it truly is.
+  const itemFacts = (item: { item?: unknown; truly?: unknown } | undefined) => {
+    const ref = typeof item?.truly === "string" ? item.truly : item?.item;
+    const facts = typeof ref === "string" ? ctx.inventoryItemFacts?.[ref] : undefined;
+    const text = normalizePromptText(facts);
+    return text ? { facts: text } : {};
+  };
+  // How many of an item are worn and bound, in the ruleset's own word for bound.
+  const bindingName = normalizePromptText(ctx.ruleset?.items?.binding?.label);
+  const bindingLabel = bindingName.toLowerCase();
+  const itemWorn = (
+    item: { equipped?: unknown; bound?: unknown; charges?: Array<{ now: number; max: number }> } | undefined,
+  ) => {
+    const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
+    // What an item that holds charges has left, each stack's: "2 of 3 charges left".
+    const charges = Array.isArray(item?.charges)
+      ? item.charges.filter((entry) => Number.isFinite(entry?.now) && Number.isFinite(entry?.max))
+      : [];
+    const worn = [
+      ...(count(item?.equipped) ? [`${count(item?.equipped)} worn`] : []),
+      ...(count(item?.bound) ? [`${count(item?.bound)} ${bindingLabel || "bound"}`] : []),
+      ...(charges.length ? [`${charges.map((entry) => `${entry.now} of ${entry.max}`).join(", ")} charges left`] : []),
+    ].join(", ");
+    return worn ? { worn } : {};
+  };
+  const bearerFor = (holder: string | undefined) =>
+    [
+      bearerNote(ctx.inventoryBearers?.[gameInventoryBagKey(holder)], bindingName),
+      normalizePromptText(ctx.inventoryPurses?.[gameInventoryBagKey(holder)]),
+    ]
+      .filter(Boolean)
+      .join("; ");
+  const playerInventory = Array.isArray(ctx.playerInventory)
+    ? ctx.playerInventory.flatMap((item) => {
+        const name = inventoryName(item);
+        if (!name) return [];
+        const quantity =
+          typeof item?.quantity === "number" && Number.isFinite(item.quantity) ? Math.max(1, item.quantity) : 1;
+        return [{ name, quantity, ...itemWorn(item), ...itemFacts(item) }];
+      })
+    : [];
+  // Bags other than the player's, each with a name to show; only these make the block per member.
+  const partyBags = (Array.isArray(ctx.partyInventory) ? ctx.partyInventory : []).flatMap((bag) => {
+    const holder = bag.holder ? normalizePromptText(bag.holder) : "";
+    const items = (Array.isArray(bag.items) ? bag.items : []).flatMap((item) => {
+      const name = inventoryName(item);
+      if (!name) return [];
+      const quantity =
+        typeof item?.quantity === "number" && Number.isFinite(item.quantity) ? Math.max(1, item.quantity) : 1;
+      return [{ name, quantity, ...itemWorn(item), ...itemFacts(item) }];
+    });
+    return items.length > 0 ? [{ holder, items, note: bearerFor(bag.holder) }] : [];
+  });
+  const carriedByOthers = partyBags.some((bag) => bag.holder);
+  // In a game with money every purse is said, an empty one too, so the player's bag is listed even with
+  // nothing in it: a Game Master never told a purse is empty narrates a buy the Engine then refuses.
+  const withMoney = Boolean(normalizePromptText(ctx.inventoryPurses?.[gameInventoryBagKey(undefined)]));
+  const nobodyElse = withMoney ? [`Party members not listed carry nothing, coins included.`] : [];
+  // Told an item is not there, a model makes it, or the light or fire it was for, with an ability
+  // no sheet lists.
+  const sheetAbilitiesOnly =
+    ctx.ruleset && (ctx.rulesetSheetBlocks ?? []).some((block) => block.trim())
+      ? [
+          `Characters also cannot do anything their sheet does not list: no spell, breath weapon or trick can make light, fire or an item unless the sheet has it. A limited power (one with uses per day) is spent with its [sheet:] tag.`,
+        ]
+      : [];
+
+  // Inventory context. Skipped when an experience owns items: an older save can still carry a stale
+  // built-in list, which would contradict the inventory the player has on screen.
+  if (carriedByOthers) {
+    const playerLabel = normalizePromptText(ctx.playerBagName ?? ctx.playerName) || "Player";
+    const bags =
+      withMoney && !partyBags.some((bag) => !bag.holder)
+        ? [{ holder: "", items: [], note: bearerFor(undefined) }, ...partyBags]
+        : partyBags;
+    lines.push(
+      ``,
+      `PARTY INVENTORY:`,
+      ...bags.map(
+        (bag) =>
+          `- ${bag.holder || playerLabel}${bag.note ? ` (${bag.note})` : ""}: ${buildCompactInventoryLine(bag.items) || "nothing"}`,
+      ),
+      ...nobodyElse,
+      ...sheetAbilitiesOnly,
+    );
+  } else if (hasParty && (playerInventory.length > 0 || withMoney)) {
+    // The one bag is the whole party's: a member said to have a pack of their own made up what was in it.
+    const note = bearerFor(undefined);
+    const owner = partyDirected
+      ? { name: `PARTY PACK`, about: `the party's one shared pack`, others: `No member has` }
+      : {
+          name: `${normalizePromptText(ctx.playerName) || "Player"}'s PACK`,
+          about: `the only bag in the party`,
+          others: `Nobody else in the party has`,
+        };
+    lines.push(
+      ``,
+      `${owner.name}${note ? ` (${note})` : ""} - ${owner.about}, everything the party carries: ${buildCompactInventoryLine(playerInventory) || "nothing"}`,
+      `${owner.others} a bag, pouch or gear of their own beyond this pack and what their sheet says they wear.${withMoney ? ` Its purse is the party's only money.` : ""} An item the pack does not list does not exist: if the player reaches for one, say in the story that it isn't there, and write no tag for it.`,
+      ...sheetAbilitiesOnly,
+    );
+  } else if (playerInventory.length > 0 || withMoney) {
+    const note = bearerFor(undefined);
+    lines.push(
+      ``,
+      `PLAYER INVENTORY${note ? ` (${note})` : ""}: ${buildCompactInventoryLine(playerInventory) || "nothing"}`,
+      ...nobodyElse,
+    );
+  }
+  return lines;
+}
+
+/** custom-mods: the [inventory:] tag grammar (moved out of `buildGmFormatReminder`). */
+export function gmInventoryTagLines(ctx: GmInventoryPromptContext, narratedFights = false): string[] {
+  const coins = ctx.ruleset
+    ? rulesetLayeredCurrencies(ctx.ruleset, ctx.rulesetLayerOptions)
+    : ctx.kitItems
+      ? rulesetLayeredCurrencies(ctx.kitItems, undefined)
+      : [];
+  // The market the Game Master buys at: its ruleset's, or a game without one its setting kit's.
+  const market = ctx.ruleset ? ctx.ruleset.items?.market : ctx.kitItems?.items?.market;
+  return [
+    `- [inventory: action="add|remove|give" item="Item A, Item B" count="3" who="Name" to="Name"] - every real item gain or loss, keep names short and use count/quantity for stacked items. An add is only for what the story puts in their hands in this reply: found, looted, bought, made, or given by someone there (add something made or gathered on a check in the reply that says it succeeded and is finished); never use add to hand a character something they need right now that the story never gave them. Everyone in the party carries their own things: who names the character whose bag an item goes into or comes out of. Leaving who out means the player (a remove without who takes from the rest of the party once the player has none left). A give moves items from the character in who to the character in to. An item listed as "Nickname (Name)" is one item: write either name in item, never both. For an item that comes in kinds, write the full name of the kind the story gives (an arrow of undead slaying, never only the family name), or the item does not have that kind's effect. Never write result, reason or now yourself: the Engine adds them, and a refused one did not happen.`,
+    // Things made to last only so long (1.760), counted on the game's clock: Creation's.
+    ...(ctx.ruleset
+      ? [
+          `  For something that lasts only a limited time (a conjured or created object): add lasts="10 minutes", "12 hours" or "1 day" to the add, and it vanishes from the bag once that much game time has passed.`,
+        ]
+      : []),
+    ...(ctx.ruleset?.catalogs?.some((catalog) => catalog.holds === "items")
+      ? [
+          `  This game's ruleset has its own items: an item named exactly like one of them becomes that item. The inventory below shows the details of each ruleset item in [brackets] after its name (never write the brackets in item).`,
+          // The book refuses an add of one a use spends where it can check another source.
+          ...(ctx.ruleset.items?.market || ctx.ruleset.items?.lootTables?.length
+            ? [
+                `  A ruleset item that is used up when used (a potion, a scroll) is never given with add: the party gets it by buying or looting it.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(ctx.ruleset?.items?.native === false
+      ? [
+          `  This ruleset has no untyped items: an add must name one of its items${ctx.ruleset.items.propose !== false ? " or invent a new ruleset item as described below" : ""}, and any other name is refused as not-ruleset-item. More of something already held can still be added.`,
+        ]
+      : []),
+    ...(ctx.ruleset?.items && ctx.ruleset.items.propose !== false
+      ? inventGrammarLines(
+          ctx.ruleset.items,
+          ctx.ruleset.sheet,
+          ctx.ruleset.combat
+            ? {
+                defense: rulesetDefenseLabel(ctx.ruleset),
+                // Only a stat the Game Master is shown is named.
+                counted: rulesetItemStatsRead(ctx.ruleset, ctx.ruleset.combat.defense).filter(
+                  (id) => ctx.ruleset!.items?.stats?.find((stat) => stat.id === id)?.promptVisible !== false,
+                ),
+              }
+            : undefined,
+        )
+      : []),
+    ...(ctx.ruleset?.items?.carry
+      ? [
+          `  Each character can carry only a limited load: an add with who left out goes to someone who can carry it (the player first), and the answer says who got it. An item nobody can carry is refused as too-heavy and is left behind.`,
+        ]
+      : []),
+    ...(ctx.ruleset?.items?.slots?.length || ctx.ruleset?.items?.binding
+      ? [wearGrammarLine(Boolean(ctx.ruleset.items.slots?.length), ctx.ruleset.items.binding?.label)]
+      : []),
+    ...(ctx.ruleset?.catalogs?.some((catalog) => catalog.holds === "items")
+      ? [
+          `- [inventory: action="use" item="Name" who="Name"] - when a character uses one of the ruleset's items whose [brackets] say "use (...)". The Engine rolls the item's effect on the user, records it on their sheet and spends the item. The answer says what happened: narrate that, plus any effect on anyone else. Write this tag every time such an item is drunk, eaten or used, and write only this tag: never also write a [sheet:] restore for what it heals. A player's message may end with an [item_used] block: the Engine already used that item the same way, so narrate it and never use or remove it again.`,
+        ]
+      : []),
+    ...(coins.length
+      ? [
+          `- [inventory: action="pay" amount="5 ${coins[0]!.units.at(-1)!.label}" who="Name"] and [inventory: action="earn" amount="12 ${coins[0]!.units[0]!.label}" who="Name"] - when a character pays for something or is paid, in the ${ctx.ruleset ? "ruleset's coins" : "setting's money"} (${promptCoins(coins)}). Coins are items in each character's purse. A payment comes out of that character's purse (the player's if who is left out, or everyone's purses together with who="party"). It uses coins from the same coin family, with change in that family's smaller coins. A payment the character cannot afford is refused. Earned coins go into the bags the same way an add does. The answer says what was paid and what is left: narrate exactly that. ${market ? "To buy something, use buy (below)" : "To buy something, write a payment and then an add"}; never add or remove coins any other way.`,
+        ]
+      : []),
+    ...(market
+      ? [
+          `- [place: name="Name" size="${market.places.at(-1)!.label}"] - whenever the scene moves to a new place, with its size, one of: ${market.places.map((place) => place.label).join(", ")} (smallest first). Leave size out for somewhere with no market (a road, the wilds). The Engine remembers the last place you named until you name another, and the MARKET block below shows what it sells. Describe only the sellers and wares it lists: nobody can buy from a shop, a stall or a shelf of goods that the block does not list, so never narrate one as selling anything. Write the place tag before the first buy or sell there: if no place has been named, every buy and sell is refused. When a new day begins where the party is staying, write the place tag again with day="new": the sellers' stock and the money they will pay out are reset.`,
+          `- [inventory: action="buy" item="Name" count="1" level="${market.prices.find((level) => level.default)!.label}" seller="Seller" who="Name"] - when a character buys something, instead of writing pay and add yourself. Levels: ${market.prices.map((level) => `${level.label} ×${level.times}${level.default ? " (the default)" : ""}`).join(", ")}; haggling or a seller's mood changes the level, never the price directly. The Engine checks that this place and seller sell it, works out the price, takes the price from the buyer's purse (the player's if who is left out) and puts the item in their bag (for a service, it only takes the payment). The answer says what it cost or why the buy failed: narrate exactly that. The answer comes only after your reply, so narrate the character asking and reaching for coins, never the payment itself or the item being received. A buy the purse cannot cover is refused. If you see a refusal on an earlier buy, that purchase never happened, so say so in the story. who="party" pays from everyone's purses combined, using the player's first.`,
+          ...(market.buyBack !== undefined
+            ? [
+                `- [inventory: action="sell" item="Name" count="1" seller="Seller" who="Name"] - when a character sells something here, instead of writing remove and earn yourself. The Engine checks that someone here buys that kind of item and still has money today, takes the item out of the selling character's bag (the player's if who is left out) and adds the coins. The answer says how much it sold for or why the sale failed: narrate exactly that.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(ctx.ruleset?.items?.lootTables?.length
+      ? [
+          `- [loot: table="id" who="Name"] - when the party finds a treasure hoard, searches defeated enemies or is rewarded, instead of adding the items yourself. The Engine rolls the ruleset's table and puts the drops into the bags as an add would (use who="..." to give them to one character). The answer says what dropped: narrate exactly that. Tables: ${promptLootTables(ctx.ruleset.items.lootTables)}.${narratedFights ? "" : " A fight the party won already produced its own loot, which the combat result lists: never roll a table for it again."}`,
+        ]
+      : []),
+  ];
+}
 
 /**
  * Build the GM format reminder — injected as the last user message so the
@@ -2214,90 +2454,6 @@ export function buildGmFormatReminder(
   // An experience that tracks items itself owns the whole loop, so asking the GM for [inventory:] here
   // would only produce commands nothing consumes.
   const experienceOwnsInventory = ctx.experienceProvidedSystems?.inventory === true;
-  // A nicknamed item is shown with its own name too, which is how the Game Master can also name it.
-  // A fake is named as the party sees it, with the truth beside it for the Game Master alone.
-  const inventoryName = (item: { name?: unknown; ownName?: unknown; truly?: unknown } | undefined) => {
-    const name = normalizePromptText(item?.name);
-    const own = normalizePromptText(item?.ownName);
-    const shown = name && own && own.toLowerCase() !== name.toLowerCase() ? `${name} (${own})` : name;
-    if (!shown || typeof item?.truly !== "string") return shown;
-    const truly = normalizePromptText(ctx.inventoryFakeNames?.[item.truly]) || item.truly;
-    return `${shown} (FAKE: really ${truly})`;
-  };
-  // A ruleset item also says what it is, from its ruleset: category, rarity, tags and visible stats;
-  // a fake says what it truly is.
-  const itemFacts = (item: { item?: unknown; truly?: unknown } | undefined) => {
-    const ref = typeof item?.truly === "string" ? item.truly : item?.item;
-    const facts = typeof ref === "string" ? ctx.inventoryItemFacts?.[ref] : undefined;
-    const text = normalizePromptText(facts);
-    return text ? { facts: text } : {};
-  };
-  // How many of an item are worn and bound, in the ruleset's own word for bound.
-  const bindingName = normalizePromptText(ctx.ruleset?.items?.binding?.label);
-  const bindingLabel = bindingName.toLowerCase();
-  const itemWorn = (
-    item: { equipped?: unknown; bound?: unknown; charges?: Array<{ now: number; max: number }> } | undefined,
-  ) => {
-    const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
-    // What an item that holds charges has left, each stack's: "2 of 3 charges left".
-    const charges = Array.isArray(item?.charges)
-      ? item.charges.filter((entry) => Number.isFinite(entry?.now) && Number.isFinite(entry?.max))
-      : [];
-    const worn = [
-      ...(count(item?.equipped) ? [`${count(item?.equipped)} worn`] : []),
-      ...(count(item?.bound) ? [`${count(item?.bound)} ${bindingLabel || "bound"}`] : []),
-      ...(charges.length ? [`${charges.map((entry) => `${entry.now} of ${entry.max}`).join(", ")} charges left`] : []),
-    ].join(", ");
-    return worn ? { worn } : {};
-  };
-  const coins = ctx.ruleset
-    ? rulesetLayeredCurrencies(ctx.ruleset, ctx.rulesetLayerOptions)
-    : ctx.kitItems
-      ? rulesetLayeredCurrencies(ctx.kitItems, undefined)
-      : [];
-  // The market the Game Master buys at: its ruleset's, or a game without one its setting kit's.
-  const market = ctx.ruleset ? ctx.ruleset.items?.market : ctx.kitItems?.items?.market;
-  const bearerFor = (holder: string | undefined) =>
-    [
-      bearerNote(ctx.inventoryBearers?.[gameInventoryBagKey(holder)], bindingName),
-      normalizePromptText(ctx.inventoryPurses?.[gameInventoryBagKey(holder)]),
-    ]
-      .filter(Boolean)
-      .join("; ");
-  const playerInventory = Array.isArray(ctx.playerInventory)
-    ? ctx.playerInventory.flatMap((item) => {
-        const name = inventoryName(item);
-        if (!name) return [];
-        const quantity =
-          typeof item?.quantity === "number" && Number.isFinite(item.quantity) ? Math.max(1, item.quantity) : 1;
-        return [{ name, quantity, ...itemWorn(item), ...itemFacts(item) }];
-      })
-    : [];
-  // Bags other than the player's, each with a name to show; only these make the block per member.
-  const partyBags = (Array.isArray(ctx.partyInventory) ? ctx.partyInventory : []).flatMap((bag) => {
-    const holder = bag.holder ? normalizePromptText(bag.holder) : "";
-    const items = (Array.isArray(bag.items) ? bag.items : []).flatMap((item) => {
-      const name = inventoryName(item);
-      if (!name) return [];
-      const quantity =
-        typeof item?.quantity === "number" && Number.isFinite(item.quantity) ? Math.max(1, item.quantity) : 1;
-      return [{ name, quantity, ...itemWorn(item), ...itemFacts(item) }];
-    });
-    return items.length > 0 ? [{ holder, items, note: bearerFor(bag.holder) }] : [];
-  });
-  const carriedByOthers = partyBags.some((bag) => bag.holder);
-  // In a game with money every purse is said, an empty one too, so the player's bag is listed even with
-  // nothing in it: a Game Master never told a purse is empty narrates a buy the Engine then refuses.
-  const withMoney = Boolean(normalizePromptText(ctx.inventoryPurses?.[gameInventoryBagKey(undefined)]));
-  const nobodyElse = withMoney ? [`Party members not listed carry nothing, coins included.`] : [];
-  // Told an item is not there, a model makes it, or the light or fire it was for, with an ability
-  // no sheet lists.
-  const sheetAbilitiesOnly =
-    ctx.ruleset && (ctx.rulesetSheetBlocks ?? []).some((block) => block.trim())
-      ? [
-          `Characters also cannot do anything their sheet does not list: no spell, breath weapon or trick can make light, fire or an item unless the sheet has it. A limited power (one with uses per day) is spent with its [sheet:] tag.`,
-        ]
-      : [];
 
   // Current State (closest to generation)
   if (T) {
@@ -2518,86 +2674,15 @@ export function buildGmFormatReminder(
         : []),
       ...(experienceOwnsInventory
         ? []
-        : [
-            `- [inventory: action="add|remove|give" item="Item A, Item B" count="3" who="Name" to="Name"] - every real item gain or loss, keep names short and use count/quantity for stacked items. An add is only for what the story puts in their hands in this reply: found, looted, bought, made, or given by someone there (add something made or gathered on a check in the reply that says it succeeded and is finished); never use add to hand a character something they need right now that the story never gave them. Everyone in the party carries their own things: who names the character whose bag an item goes into or comes out of. Leaving who out means the player (a remove without who takes from the rest of the party once the player has none left). A give moves items from the character in who to the character in to. An item listed as "Nickname (Name)" is one item: write either name in item, never both. For an item that comes in kinds, write the full name of the kind the story gives (an arrow of undead slaying, never only the family name), or the item does not have that kind's effect. Never write result, reason or now yourself: the Engine adds them, and a refused one did not happen.`,
+        : gmInventoryTagLines(ctx, narratedFights).flatMap((line, index) =>
             // MRPG gear is the item tables': only an item's own name can be equipped.
-            ...(ctx.mrpgGear
+            index === 0 && ctx.mrpgGear
               ? [
+                  line,
                   `  MRPG gear: when the story gives a weapon, armor or accessory, add it under one of these exact names so the party can equip it. The narration can still describe it in the story's own words. Weapons: ${ctx.mrpgGear.weapons.join(", ")}. Armor: ${ctx.mrpgGear.armour.join(", ")}. Accessories: ${ctx.mrpgGear.accessories.join("; ")}. The Engine converts a clear name such as "Ring of Strength" or "Iron Longsword" to the matching item, but any other name stays a story item the party cannot equip.`,
                 ]
-              : []),
-            // Things made to last only so long (1.760), counted on the game's clock: Creation's.
-            ...(ctx.ruleset
-              ? [
-                  `  For something that lasts only a limited time (a conjured or created object): add lasts="10 minutes", "12 hours" or "1 day" to the add, and it vanishes from the bag once that much game time has passed.`,
-                ]
-              : []),
-            ...(ctx.ruleset?.catalogs?.some((catalog) => catalog.holds === "items")
-              ? [
-                  `  This game's ruleset has its own items: an item named exactly like one of them becomes that item. The inventory below shows the details of each ruleset item in [brackets] after its name (never write the brackets in item).`,
-                  // The book refuses an add of one a use spends where it can check another source.
-                  ...(ctx.ruleset.items?.market || ctx.ruleset.items?.lootTables?.length
-                    ? [
-                        `  A ruleset item that is used up when used (a potion, a scroll) is never given with add: the party gets it by buying or looting it.`,
-                      ]
-                    : []),
-                ]
-              : []),
-            ...(ctx.ruleset?.items?.native === false
-              ? [
-                  `  This ruleset has no untyped items: an add must name one of its items${ctx.ruleset.items.propose !== false ? " or invent a new ruleset item as described below" : ""}, and any other name is refused as not-ruleset-item. More of something already held can still be added.`,
-                ]
-              : []),
-            ...(ctx.ruleset?.items && ctx.ruleset.items.propose !== false
-              ? inventGrammarLines(
-                  ctx.ruleset.items,
-                  ctx.ruleset.sheet,
-                  ctx.ruleset.combat
-                    ? {
-                        defense: rulesetDefenseLabel(ctx.ruleset),
-                        // Only a stat the Game Master is shown is named.
-                        counted: rulesetItemStatsRead(ctx.ruleset, ctx.ruleset.combat.defense).filter(
-                          (id) => ctx.ruleset!.items?.stats?.find((stat) => stat.id === id)?.promptVisible !== false,
-                        ),
-                      }
-                    : undefined,
-                )
-              : []),
-            ...(ctx.ruleset?.items?.carry
-              ? [
-                  `  Each character can carry only a limited load: an add with who left out goes to someone who can carry it (the player first), and the answer says who got it. An item nobody can carry is refused as too-heavy and is left behind.`,
-                ]
-              : []),
-            ...(ctx.ruleset?.items?.slots?.length || ctx.ruleset?.items?.binding
-              ? [wearGrammarLine(Boolean(ctx.ruleset.items.slots?.length), ctx.ruleset.items.binding?.label)]
-              : []),
-            ...(ctx.ruleset?.catalogs?.some((catalog) => catalog.holds === "items")
-              ? [
-                  `- [inventory: action="use" item="Name" who="Name"] - when a character uses one of the ruleset's items whose [brackets] say "use (...)". The Engine rolls the item's effect on the user, records it on their sheet and spends the item. The answer says what happened: narrate that, plus any effect on anyone else. Write this tag every time such an item is drunk, eaten or used, and write only this tag: never also write a [sheet:] restore for what it heals. A player's message may end with an [item_used] block: the Engine already used that item the same way, so narrate it and never use or remove it again.`,
-                ]
-              : []),
-            ...(coins.length
-              ? [
-                  `- [inventory: action="pay" amount="5 ${coins[0]!.units.at(-1)!.label}" who="Name"] and [inventory: action="earn" amount="12 ${coins[0]!.units[0]!.label}" who="Name"] - when a character pays for something or is paid, in the ${ctx.ruleset ? "ruleset's coins" : "setting's money"} (${promptCoins(coins)}). Coins are items in each character's purse. A payment comes out of that character's purse (the player's if who is left out, or everyone's purses together with who="party"). It uses coins from the same coin family, with change in that family's smaller coins. A payment the character cannot afford is refused. Earned coins go into the bags the same way an add does. The answer says what was paid and what is left: narrate exactly that. ${market ? "To buy something, use buy (below)" : "To buy something, write a payment and then an add"}; never add or remove coins any other way.`,
-                ]
-              : []),
-            ...(market
-              ? [
-                  `- [place: name="Name" size="${market.places.at(-1)!.label}"] - whenever the scene moves to a new place, with its size, one of: ${market.places.map((place) => place.label).join(", ")} (smallest first). Leave size out for somewhere with no market (a road, the wilds). The Engine remembers the last place you named until you name another, and the MARKET block below shows what it sells. Describe only the sellers and wares it lists: nobody can buy from a shop, a stall or a shelf of goods that the block does not list, so never narrate one as selling anything. Write the place tag before the first buy or sell there: if no place has been named, every buy and sell is refused. When a new day begins where the party is staying, write the place tag again with day="new": the sellers' stock and the money they will pay out are reset.`,
-                  `- [inventory: action="buy" item="Name" count="1" level="${market.prices.find((level) => level.default)!.label}" seller="Seller" who="Name"] - when a character buys something, instead of writing pay and add yourself. Levels: ${market.prices.map((level) => `${level.label} ×${level.times}${level.default ? " (the default)" : ""}`).join(", ")}; haggling or a seller's mood changes the level, never the price directly. The Engine checks that this place and seller sell it, works out the price, takes the price from the buyer's purse (the player's if who is left out) and puts the item in their bag (for a service, it only takes the payment). The answer says what it cost or why the buy failed: narrate exactly that. The answer comes only after your reply, so narrate the character asking and reaching for coins, never the payment itself or the item being received. A buy the purse cannot cover is refused. If you see a refusal on an earlier buy, that purchase never happened, so say so in the story. who="party" pays from everyone's purses combined, using the player's first.`,
-                  ...(market.buyBack !== undefined
-                    ? [
-                        `- [inventory: action="sell" item="Name" count="1" seller="Seller" who="Name"] - when a character sells something here, instead of writing remove and earn yourself. The Engine checks that someone here buys that kind of item and still has money today, takes the item out of the selling character's bag (the player's if who is left out) and adds the coins. The answer says how much it sold for or why the sale failed: narrate exactly that.`,
-                      ]
-                    : []),
-                ]
-              : []),
-            ...(ctx.ruleset?.items?.lootTables?.length
-              ? [
-                  `- [loot: table="id" who="Name"] - when the party finds a treasure hoard, searches defeated enemies or is rewarded, instead of adding the items yourself. The Engine rolls the ruleset's table and puts the drops into the bags as an add would (use who="..." to give them to one character). The answer says what dropped: narrate exactly that. Tables: ${promptLootTables(ctx.ruleset.items.lootTables)}.${narratedFights ? "" : " A fight the party won already produced its own loot, which the combat result lists: never roll a table for it again."}`,
-                ]
-              : []),
-          ]),
+              : [line],
+          )),
       `- [Note: contents] or [Book: contents] - when a new readable note or book is acquired and should be tracked in the journal.`,
       ...(ctx.overworld
         ? [
@@ -2795,48 +2880,7 @@ export function buildGmFormatReminder(
       );
   }
 
-  // Inventory context. Skipped when an experience owns items: an older save can still carry a stale
-  // built-in list, which would contradict the inventory the player has on screen.
-  if (T && !experienceOwnsInventory && carriedByOthers) {
-    const playerLabel = normalizePromptText(ctx.playerBagName ?? ctx.playerName) || "Player";
-    const bags =
-      withMoney && !partyBags.some((bag) => !bag.holder)
-        ? [{ holder: "", items: [], note: bearerFor(undefined) }, ...partyBags]
-        : partyBags;
-    lines.push(
-      ``,
-      `PARTY INVENTORY:`,
-      ...bags.map(
-        (bag) =>
-          `- ${bag.holder || playerLabel}${bag.note ? ` (${bag.note})` : ""}: ${buildCompactInventoryLine(bag.items) || "nothing"}`,
-      ),
-      ...nobodyElse,
-      ...sheetAbilitiesOnly,
-    );
-  } else if (T && !experienceOwnsInventory && hasParty && (playerInventory.length > 0 || withMoney)) {
-    // The one bag is the whole party's: a member said to have a pack of their own made up what was in it.
-    const note = bearerFor(undefined);
-    const owner = partyDirected
-      ? { name: `PARTY PACK`, about: `the party's one shared pack`, others: `No member has` }
-      : {
-          name: `${normalizePromptText(ctx.playerName) || "Player"}'s PACK`,
-          about: `the only bag in the party`,
-          others: `Nobody else in the party has`,
-        };
-    lines.push(
-      ``,
-      `${owner.name}${note ? ` (${note})` : ""} - ${owner.about}, everything the party carries: ${buildCompactInventoryLine(playerInventory) || "nothing"}`,
-      `${owner.others} a bag, pouch or gear of their own beyond this pack and what their sheet says they wear.${withMoney ? ` Its purse is the party's only money.` : ""} An item the pack does not list does not exist: if the player reaches for one, say in the story that it isn't there, and write no tag for it.`,
-      ...sheetAbilitiesOnly,
-    );
-  } else if (T && !experienceOwnsInventory && (playerInventory.length > 0 || withMoney)) {
-    const note = bearerFor(undefined);
-    lines.push(
-      ``,
-      `PLAYER INVENTORY${note ? ` (${note})` : ""}: ${buildCompactInventoryLine(playerInventory) || "nothing"}`,
-      ...nobodyElse,
-    );
-  }
+  if (T && !experienceOwnsInventory) lines.push(...gmInventoryListLines(ctx, hasParty, partyDirected));
 
   // Starting gear the player has not taken yet is theirs to take, never the Game Master's to hand out.
   const gearWaiting = (ctx.startingGearWaiting ?? []).map((name) => normalizePromptText(name)).filter(Boolean);
