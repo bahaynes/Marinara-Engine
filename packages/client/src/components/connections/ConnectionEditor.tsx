@@ -884,31 +884,38 @@ export function ConnectionEditor({
     const isSwarmUiVideoWorkflow =
       (localVideoGenerationSource || localVideoService || inferVideoSource(localModel, localBaseUrl)) === "swarmui";
     const KNOWN_SUBS =
-      localProvider === "video_generation"
+      localProvider === "audio_generation"
         ? [
             { token: "%prompt%", label: "%prompt%", critical: true },
-            { token: "%width%", label: "%width%", critical: false },
-            { token: "%height%", label: "%height%", critical: false },
+            { token: "%lyrics%", label: "%lyrics%", critical: false },
+            { token: "%duration%", label: "%duration%", critical: false },
             { token: "%seed%", label: "%seed%", critical: false },
-            { token: "%length%", label: "%length%", critical: false },
-            { token: "%length_s%", label: "%length_s%", critical: false },
-            { token: "%fps%", label: "%fps%", critical: false },
-            { token: "%duration_seconds%", label: "%duration_seconds%", critical: false },
-            { token: "%reference_image%", label: "%reference_image%", critical: false },
-            ...(!isSwarmUiVideoWorkflow
-              ? [{ token: "%reference_image_name%", label: "%reference_image_name%", critical: false }]
-              : []),
           ]
-        : [
-            { token: "%prompt%", label: "%prompt%", critical: true },
-            { token: "%negative_prompt%", label: "%negative_prompt%", critical: false },
-            { token: "%width%", label: "%width%", critical: false },
-            { token: "%height%", label: "%height%", critical: false },
-            { token: "%seed%", label: "%seed%", critical: false },
-            { token: "%model%", label: "%model%", critical: false },
-            { token: "%reference_image%", label: "%reference_image%", critical: false },
-            { token: "%reference_image_name%", label: "%reference_image_name%", critical: false },
-          ];
+        : localProvider === "video_generation"
+          ? [
+              { token: "%prompt%", label: "%prompt%", critical: true },
+              { token: "%width%", label: "%width%", critical: false },
+              { token: "%height%", label: "%height%", critical: false },
+              { token: "%seed%", label: "%seed%", critical: false },
+              { token: "%length%", label: "%length%", critical: false },
+              { token: "%length_s%", label: "%length_s%", critical: false },
+              { token: "%fps%", label: "%fps%", critical: false },
+              { token: "%duration_seconds%", label: "%duration_seconds%", critical: false },
+              { token: "%reference_image%", label: "%reference_image%", critical: false },
+              ...(!isSwarmUiVideoWorkflow
+                ? [{ token: "%reference_image_name%", label: "%reference_image_name%", critical: false }]
+                : []),
+            ]
+          : [
+              { token: "%prompt%", label: "%prompt%", critical: true },
+              { token: "%negative_prompt%", label: "%negative_prompt%", critical: false },
+              { token: "%width%", label: "%width%", critical: false },
+              { token: "%height%", label: "%height%", critical: false },
+              { token: "%seed%", label: "%seed%", critical: false },
+              { token: "%model%", label: "%model%", critical: false },
+              { token: "%reference_image%", label: "%reference_image%", critical: false },
+              { token: "%reference_image_name%", label: "%reference_image_name%", critical: false },
+            ];
     const hasReferenceImage = /%reference_image(?:_0[1-4])?%/.test(wf);
     const hasReferenceImageName = /%reference_image_name(?:_0[1-4])?%/.test(wf);
     const missing = KNOWN_SUBS.filter(({ token }) => {
@@ -977,7 +984,8 @@ export function ConnectionEditor({
         selectedImageService === "swarmui" ||
         selectedImageService === "runpod_comfyui")) ||
     (localProvider === "video_generation" &&
-      (selectedVideoProvider === "comfyui" || selectedVideoProvider === "swarmui"));
+      (selectedVideoProvider === "comfyui" || selectedVideoProvider === "swarmui")) ||
+    (localProvider === "audio_generation" && localAudioGenerationSource === "comfyui");
   const keyLink = (service: APIProvider) => {
     const url = PROVIDERS[service]?.keyUrl;
     return url ? { label: t("connections.add.getKey", { service: PROVIDERS[service].name }), url } : undefined;
@@ -1188,7 +1196,8 @@ export function ConnectionEditor({
       imageGenerationSource: isImageProvider ? localImageGenerationSource || localImageService || null : null,
       comfyuiWorkflow:
         isImageProvider ||
-        (isVideoProvider && (selectedVideoProvider === "comfyui" || selectedVideoProvider === "swarmui"))
+        (isVideoProvider && (selectedVideoProvider === "comfyui" || selectedVideoProvider === "swarmui")) ||
+        (isGenerativeAudioProvider && localAudioGenerationSource === "comfyui")
           ? localComfyuiWorkflow || null
           : null,
       imageService: isImageProvider ? localImageGenerationSource || localImageService || null : null,
@@ -1592,7 +1601,9 @@ export function ConnectionEditor({
       imageGenerationQuality: isImageProvider ? effectiveImageGenerationQuality : "auto",
       imageTransparency: isImageProvider ? localImageTransparency || null : null,
       comfyuiWorkflow:
-        isImageProvider || (isVideoProvider && (videoProvider === "comfyui" || videoProvider === "swarmui"))
+        isImageProvider ||
+        (isVideoProvider && (videoProvider === "comfyui" || videoProvider === "swarmui")) ||
+        (isGenerativeAudioProvider && localAudioGenerationSource === "comfyui")
           ? localComfyuiWorkflow || null
           : null,
       claudeFastMode: localClaudeFastMode,
@@ -2978,36 +2989,38 @@ export function ConnectionEditor({
             </button>
           </div>
         )}
-        <EditorSection title={t("connections.editor.section.usedFor")}>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {usedFor.map((item) => (
-              <span
-                key={item.label}
-                className="rounded-full bg-[var(--secondary)] px-2.5 py-1 text-[0.6875rem] font-medium"
-              >
-                {item.label}
-              </span>
-            ))}
-            {useFor.length > 0 && (
-              <Button onClick={(event) => setUseForMenu(menuAt(event))} size="small" className="text-[0.6875rem]">
-                {t("connections.row.useFor")}
-              </Button>
+        {(usedFor.length > 0 || useFor.length > 0) && (
+          <EditorSection title={t("connections.editor.section.usedFor")}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {usedFor.map((item) => (
+                <span
+                  key={item.label}
+                  className="rounded-full bg-[var(--secondary)] px-2.5 py-1 text-[0.6875rem] font-medium"
+                >
+                  {item.label}
+                </span>
+              ))}
+              {useFor.length > 0 && (
+                <Button onClick={(event) => setUseForMenu(menuAt(event))} size="small" className="text-[0.6875rem]">
+                  {t("connections.row.useFor")}
+                </Button>
+              )}
+            </div>
+            {useForMenu && (
+              <ContextMenu
+                x={useForMenu.x}
+                y={useForMenu.y}
+                // Save pending edits first: the job change reloads the row, which would reset them.
+                items={useFor.map((item) => ({
+                  ...item,
+                  onSelect: () => void (dirty ? save() : Promise.resolve(true)).then((ok) => ok && item.onSelect()),
+                }))}
+                autoFocus={useForMenu.keyboard}
+                onClose={() => setUseForMenu(null)}
+              />
             )}
-          </div>
-          {useForMenu && (
-            <ContextMenu
-              x={useForMenu.x}
-              y={useForMenu.y}
-              // Save pending edits first: the job change reloads the row, which would reset them.
-              items={useFor.map((item) => ({
-                ...item,
-                onSelect: () => void (dirty ? save() : Promise.resolve(true)).then((ok) => ok && item.onSelect()),
-              }))}
-              autoFocus={useForMenu.keyboard}
-              onClose={() => setUseForMenu(null)}
-            />
-          )}
-        </EditorSection>
+          </EditorSection>
+        )}
         <>
           {/* Model Name */}
 
@@ -3862,7 +3875,9 @@ export function ConnectionEditor({
             <FieldGroup
               label={localizeUi("ui.connections.connectioneditor.comfyuiWorkflowValue1", {
                 value1:
-                  localProvider === "video_generation" || selectedImageService === "runpod_comfyui"
+                  localProvider === "video_generation" ||
+                  localProvider === "audio_generation" ||
+                  selectedImageService === "runpod_comfyui"
                     ? localizeUi("ui.agents.tooleditor.required")
                     : localizeUi("ui.connections.connectioneditor.optional"),
               })}
