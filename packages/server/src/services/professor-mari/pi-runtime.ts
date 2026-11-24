@@ -75,6 +75,13 @@ import {
   reviewRoundClaim,
   shouldDeferRoundMutations,
 } from "./workspace-round-review.js";
+import {
+  LOCAL_MARI_MAX_TOOL_ROUNDS,
+  RepeatedCallTracker,
+  isLocalOpenAIMariConnection,
+  needsLookupFirstNudge,
+  usesLocalMariProfile,
+} from "./local-mari-profile.js";
 
 // ponytail: a generous safety net per run, not a budget. Upgrade path: derive it from the token budget.
 export const MAX_PI_TOOL_ROUNDS = 400;
@@ -185,6 +192,7 @@ type Round = {
   results: WorkspaceCommandResult[];
   deferred: boolean | null;
   /** The one chips-only round a question without chips gets; only UI tools run in it and its words are dropped. */
+  chipRound: boolean;
   truncated: boolean;
   /** A truncated turn whose cut-off calls included a change: the user gets a chip to continue. */
   droppedMutating: boolean;
@@ -282,8 +290,9 @@ const TODO_TOOL_SCHEMA: { description: string; parameters: Record<string, unknow
   },
 };
 
-/** The valid questions a turn's `ask` call carries. */
+/** The valid questions a turn's `ask` call carries. A chips-only round never asks. */
 function questionsIn(current: Round): MariQuestion[] {
+  if (current.chipRound) return [];
   for (const call of current.calls) {
     if ((call.name as string) !== "ask") continue;
     const questions = sanitizeWorkspaceQuestions(call.arguments);
@@ -448,6 +457,12 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
   // A model that keeps sending a card it can't get right would otherwise retry up to the round limit.
   let invalidAsks = 0;
   let heldClaimRepaired = false;
+  const usesLocalProfile = usesLocalMariProfile(input.connection);
+  const isLocalOpenAIMari = isLocalOpenAIMariConnection(input.connection);
+  // Fork: only local OpenAI-style endpoints get the chips-only round.
+  let chipRepair: "unused" | "pending" | "used" = "unused";
+  const repeatedCalls = new RepeatedCallTracker();
+  let lookupNudgeUsed = false;
   let toolRounds = 0;
   let limitReached = false;
   let lookupRetried = false;
@@ -471,7 +486,7 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
       stream.end();
     }
   };
-  const maxToolRounds = input.maxToolRounds ?? MAX_PI_TOOL_ROUNDS;
+  const maxToolRounds = input.maxToolRounds ?? (usesLocalProfile ? LOCAL_MARI_MAX_TOOL_ROUNDS : MAX_PI_TOOL_ROUNDS);
   // Replay metadata of each tool turn, by its first tool call id (the id is stable across the transcript).
   const metadataByCallId = new Map<string, Record<string, unknown>>();
   // The messages of the run's last agent turn: its thinking goes back only after them (see withoutReplayedThinking).
@@ -659,7 +674,7 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
           sentMessages = messages;
         }
         // A textual connection gets no tools in the request: the calls are in the prompt and in the reply text.
-        const result = await completeWithDraft(messages, textualTools ? [] : toolDefs, isAgentTurn);
+        const result = await completeWithDraft(messages, textualTools ? [] : toolDefs, isAgentTurn && chipRepair !== "pending");
         // A reply cut short (a stream that failed, or a textual tag left open) may hold half a call: run none.
         // Rounds stream for the live draft, so a failed stream can leave partial words on any connection; an
         // error with no words at all (the Gemini repair) stays an empty answer and gets its retry.
@@ -743,7 +758,9 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
               ? describeCutReply({ content: result.content, toolCalls: parsedCalls }, textualTools)
               : null,
             duplicates,
+            chipRound: chipRepair === "pending",
           };
+          if (round.chipRound) chipRepair = "used";
           if (workspaceCalls.length > 0) toolRounds += 1;
         }
         // A cut reply ends as "stop": the round review above redoes it smaller or ends the run. Told "length", pi takes
@@ -790,6 +807,11 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
    * then its words, then the repeated-failure stop and the round cap. A repair is returned for the caller to queue.
    */
   const finishRound = async (current: Round, toolResults: readonly ToolResultMessage[], steerWaiting: boolean) => {
+    if (current.chipRound) {
+      // The answer before it stands; this round only added chips (or nothing).
+      stopRequested = true;
+      return "done" as const;
+    }
     if (current.printedLookup) {
       if (lookupRetried) {
         addNote("The lorebook lookup did not run. Please try again.", "retry", "warning");
@@ -1005,15 +1027,48 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
       stopRequested = true;
       return "done" as const;
     }
-    if (current.calls.length === 0) return "done" as const;
+    // Lookup nudge runs before any final chips-only round so ungrounded docs answers fetch docs first.
+    if (current.calls.length === 0) {
+      if (usesLocalProfile && !steerWaiting) {
+        const nudge = needsLookupFirstNudge({
+          userText: last.content,
+          callsCount: current.calls.length,
+          commandResults: input.commandResults,
+          alreadyNudged: lookupNudgeUsed,
+        });
+        if (nudge) {
+          lookupNudgeUsed = true;
+          return { kind: "repair" as const, prompt: nudge };
+        }
+      }
+      // For local OpenAI endpoints (e.g. Gemma 4 26B), run this cached second round after any final prose turn so
+      // suggestions stay out of prose and run as a standalone tool call.
+      if (isLocalOpenAIMari && !steerWaiting && chipRepair === "unused" && state.suggestions.length === 0 && current.text.trim()) {
+        chipRepair = "pending";
+        return {
+          kind: "repair" as const,
+          prompt:
+            "Now decide whether 2-4 quick-reply chips would help as follow-up actions or answers to your reply (for example after creating or updating something, offering options or ideas, or asking a question). If helpful, call only the `suggestions` tool now (label under 40 characters, tag `entity` when relevant, write no text). If none are needed, write nothing and call no tools.",
+        };
+      }
+      return "done" as const;
+    }
     const repeatedFailure = reviewRepeatedFailures(reviewState, current.results);
     if (repeatedFailure !== null) {
       addNote(repeatedFailure, "retry", "warning");
       stopRequested = true;
-    } else if (toolRounds >= maxToolRounds) {
-      // The final summary and the note follow once pi's loop has ended.
-      limitReached = true;
-      stopRequested = true;
+    } else {
+      const repeatCheck = repeatedCalls.recordRound(current.calls);
+      if (repeatCheck.kind === "stop") {
+        addNote(repeatCheck.message, "retry", "warning");
+        stopRequested = true;
+      } else if (repeatCheck.kind === "nudge") {
+        return { kind: "repair" as const, prompt: repeatCheck.prompt };
+      } else if (toolRounds >= maxToolRounds) {
+        // The final summary and the note follow once pi's loop has ended.
+        limitReached = true;
+        stopRequested = true;
+      }
     }
     return "done" as const;
   };
@@ -1079,9 +1134,18 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
   const runTool = async (name: string, toolCallId: string, params: Record<string, unknown>) => {
     const current = round;
     if (!current) throw new Error("A tool ran outside a model round.");
+    // Before the hold logic: a chips-only round must not hold or run anything.
+    if (current.chipRound && name !== "suggestions") {
+      return {
+        content: [{ type: "text" as const, text: "Only the suggestions tool can run in this turn." }],
+        details: {},
+        isError: true,
+        terminate: true,
+      };
+    }
     const asking = questionsIn(current).length > 0;
     // Even an invalid `ask` means she wants an answer first, so a change beside it stays back while she fixes the card.
-    const askCalled = current.calls.some((entry) => (entry.name as string) === "ask");
+    const askCalled = !current.chipRound && current.calls.some((entry) => (entry.name as string) === "ask");
     if (current.duplicates.has(toolCallId)) {
       return {
         content: [
@@ -1233,7 +1297,7 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
       content: [{ type: "text" as const, text }],
       details: {},
       isError,
-      ...(asking || (onlyUiTools && current.text.trim() && !askFailed) ? { terminate: true } : {}),
+      ...(current.chipRound || asking || (onlyUiTools && current.text.trim() && !askFailed) ? { terminate: true } : {}),
     };
   };
 

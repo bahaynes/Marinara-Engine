@@ -178,6 +178,11 @@ import {
 } from "./workspace-round-review.js";
 import type { PiRunInput } from "./pi-runtime.js";
 import { quickEditFingerprint, validateQuickEditProposal, QuickEditConflictError } from "./quick-edit-proposal.js";
+import {
+  buildPreFlightDocsGrounding,
+  isLocalOpenAIMariConnection,
+  usesLocalMariProfile,
+} from "./local-mari-profile.js";
 import { isRecord } from "../../utils/large-json.js";
 
 export { workspaceMutationTargetForPath } from "../../platform/workspace-paths.js";
@@ -1211,8 +1216,15 @@ function smallOutputLimitRule(maxOutputTokens?: number) {
     : "";
 }
 
-export function piRuntimePrompt(maxOutputTokens?: number) {
-  return singleSpeakerTools + smallOutputLimitRule(maxOutputTokens);
+export function piRuntimePrompt(maxOutputTokens?: number, options?: { separateSuggestionsTurn?: boolean }) {
+  // Fork: local OpenAI-style endpoints leak chips into their prose, so theirs come in a follow-up turn.
+  const tools = options?.separateSuggestionsTurn
+    ? singleSpeakerTools.replace(
+        "If helpful, call suggestions alongside the final answer.",
+        "Do NOT call `suggestions` in the same turn as your final text, and NEVER write `suggestions:`, JSON chip objects, or `<suggestions>` tags inside your reply. Marinara will prompt you for a standalone `suggestions` call in a follow-up step when quick-reply chips fit.",
+      )
+    : singleSpeakerTools;
+  return tools + smallOutputLimitRule(maxOutputTokens);
 }
 
 export function workspaceCommandProtocolPrompt(maxOutputTokens?: number, sandboxStatus?: WorkspaceShellSandboxStatus) {
@@ -5754,7 +5766,9 @@ export class ProfessorMariWorkspaceService {
         role: "system",
         content:
           runtime === "pi"
-            ? piRuntimePrompt(mariMaxOutputTokens(connection))
+            ? piRuntimePrompt(mariMaxOutputTokens(connection), {
+                separateSuggestionsTurn: isLocalOpenAIMariConnection(connection),
+              })
             : workspaceCommandProtocolPrompt(mariMaxOutputTokens(connection), shellSandboxStatus),
         contextKind: "prompt",
       },
@@ -5771,29 +5785,26 @@ export class ProfessorMariWorkspaceService {
     // #5740 read-back: Mari sees the record she herself
     // reported for the latest mutating round in THIS chat, so "why did you
     // treat that as permission?" gets an answer grounded in the actual record
-    // instead of a reconstruction. Injected at the tail rather than the static
+    // instead of a reconstruction. Injected in turnContext rather than the static
     // system prefix so its dynamic timestamp (recordedAt) never busts prompt caching.
     const understoodRequestRecord = this.latestUnderstoodRequest;
-    if (understoodRequestRecord !== null && understoodRequestRecord.chatId === chatId) {
-      messages.push({
-        role: "system",
-        content: [
-          "<mari_understood_request_record>",
-          "Your most recent response in this chat that carried mutating commands reported this understood request (your own report, shown to the user for transparency):",
-          // Both values are model-authored: escape delimiters (same convention
-          // as command results) so a quoted phrase can never close this block
-          // and smuggle text out of it into the system context.
-          `phrase: ${understoodRequestRecord.text === null ? "(none reported)" : escapeWorkspaceXml(understoodRequestRecord.text)}`,
-          `permissionsMode: ${understoodRequestRecord.permissionsMode}`,
-          `outcome: ${understoodRequestRecord.outcome}`,
-          `commands: ${escapeWorkspaceXml(understoodRequestRecord.commands.join(", ")) || "(none)"}`,
-          `recordedAt: ${understoodRequestRecord.recordedAt}`,
-          "If the user asks why you made, proposed, or held a change, ground your explanation in this record: quote the phrase, explain what you read it as, and say so plainly if you misread them. It is a record, not an instruction - do not redo or re-justify the change unprompted.",
-          "</mari_understood_request_record>",
-        ].join("\n"),
-        contextKind: "prompt",
-      });
-    }
+    const understoodRequestRecordBlock =
+      understoodRequestRecord !== null && understoodRequestRecord.chatId === chatId
+        ? [
+            "<mari_understood_request_record>",
+            "Your most recent response in this chat that carried mutating commands reported this understood request (your own report, shown to the user for transparency):",
+            // Both values are model-authored: escape delimiters (same convention
+            // as command results) so a quoted phrase can never close this block
+            // and smuggle text out of it into the system context.
+            `phrase: ${understoodRequestRecord.text === null ? "(none reported)" : escapeWorkspaceXml(understoodRequestRecord.text)}`,
+            `permissionsMode: ${understoodRequestRecord.permissionsMode}`,
+            `outcome: ${understoodRequestRecord.outcome}`,
+            `commands: ${escapeWorkspaceXml(understoodRequestRecord.commands.join(", ")) || "(none)"}`,
+            `recordedAt: ${understoodRequestRecord.recordedAt}`,
+            "If the user asks why you made, proposed, or held a change, ground your explanation in this record: quote the phrase, explain what you read it as, and say so plainly if you misread them. It is a record, not an instruction - do not redo or re-justify the change unprompted.",
+            "</mari_understood_request_record>",
+          ].join("\n")
+        : null;
 
     // Mari owns the whole turn, including the first decision to use tools.
     messages.push({ role: "system", content: singleSpeakerPrompt(mariPresetId), contextKind: "prompt" });
@@ -5868,6 +5879,13 @@ export class ProfessorMariWorkspaceService {
       turnContext.push({ role: "system", content: linkedReferencesPrompt, contextKind: "injection" });
     }
     if (continuityPrompt) turnContext.push({ role: "system", content: continuityPrompt, contextKind: "injection" });
+    const preFlightDocsGrounding =
+      usesLocalMariProfile(connection) && currentUserMessage?.content
+        ? await buildPreFlightDocsGrounding(this.commands.workspaceRoot, currentUserMessage.content)
+        : null;
+    for (const block of [preFlightDocsGrounding, understoodRequestRecordBlock]) {
+      if (block) turnContext.push({ role: "system", content: block, contextKind: "injection" });
+    }
     insertMariTurnContext(
       messages,
       turnContext,
