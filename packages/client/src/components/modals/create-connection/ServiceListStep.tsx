@@ -47,9 +47,11 @@ export const typesOf = (key: ServiceId): ModelType[] => {
   return TYPES.filter((type) =>
     type === "text"
       ? kinds.includes("chat") || key === "local_model"
-      : type === "decision"
-        ? !!NATIVE_DECISION_SOURCE[key] || mediaBackendOf(key)?.job === "decision"
-        : kinds.includes(type as never),
+      : type === "music"
+        ? mediaBackendOf(key)?.job === "music"
+        : type === "decision"
+          ? !!NATIVE_DECISION_SOURCE[key] || mediaBackendOf(key)?.job === "decision"
+          : kinds.includes(type as never),
   );
 };
 
