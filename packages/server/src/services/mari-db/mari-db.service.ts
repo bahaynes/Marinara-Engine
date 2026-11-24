@@ -4269,7 +4269,7 @@ export class MariDbService {
           comment === (typeof existing.comment === "string" ? existing.comment : "")
         ) {
           throw new Error(
-            'character.update needs a patch field such as name, summary, description, personality, scenario, firstMes, creatorNotes, backstory, appearance, aboutMe, publicFace, tags, or comment (no known field arrived). Send them top-level or inside "patch" or "data"; unknown keys are dropped.',
+            `character.update needs a patch field such as name, summary, description, personality, scenario, firstMes, creatorNotes, backstory, appearance, aboutMe, publicFace, tags, or comment (no known field arrived; ${describeReceived(args.patch ?? args.data ?? args)}). Send them top-level or inside "patch" or "data"; unknown keys are dropped.`,
           );
         }
         const notices = cardPatchNotices(patchData, existingData);
@@ -4582,7 +4582,7 @@ export class MariDbService {
         // An unchanged comment is still a field: it reaches the write and comes back as "No changes".
         if (Object.keys(patchData).length === 0 && !commentSent) {
           throw new Error(
-            'persona.update needs a patch field such as name, summary, description, personality, scenario, backstory, appearance, aboutMe, publicFace, creator, creatorNotes, tags, comment, or extensions.<key> (no known field arrived). Send them top-level or inside "patch" or "data"; persona-only values such as imageNegativeTags go in "patch.extensions".',
+            `persona.update needs a patch field such as name, summary, description, personality, scenario, backstory, appearance, aboutMe, publicFace, creator, creatorNotes, tags, comment, or extensions.<key> (no known field arrived; ${describeReceived(args.patch ?? args.data ?? args)}). Send them top-level or inside "patch" or "data"; persona-only values such as imageNegativeTags go in "patch.extensions".`,
           );
         }
         const existingCard: Row = storedCardBase(stored.data) ?? { name: "", extensions: {} };
@@ -5897,7 +5897,7 @@ export class MariDbService {
         this.assignLorebookActionFields(patch, data);
         if (Object.keys(patch).length <= 1) {
           throw new Error(
-            'lorebook.update needs a patch field such as name, description, category, tags, enabled, global, scanDepth, tokenBudget, entryLimit, recursiveScanning, excludeFromVectorization, vectorQueryDepth, vectorIncludeAssistant, vectorScoreThreshold, or vectorMaxResults (no known field arrived). Send them top-level or inside "patch" or "data"; entries change through lorebook.updateEntry.',
+            `lorebook.update needs a patch field such as name, description, category, tags, enabled, global, scanDepth, tokenBudget, entryLimit, recursiveScanning, excludeFromVectorization, vectorQueryDepth, vectorIncludeAssistant, vectorScoreThreshold, or vectorMaxResults (no known field arrived; ${describeReceived(args.patch ?? args.data ?? args)}). Send them top-level or inside "patch" or "data"; entries change through lorebook.updateEntry.`,
           );
         }
         return this.executeMutation(
