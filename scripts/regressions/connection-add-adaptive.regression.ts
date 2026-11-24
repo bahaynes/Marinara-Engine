@@ -8,11 +8,12 @@ import { JOB, jobAddKind, rowJobs } from "../../packages/client/src/lib/connecti
 import { musicRowFields } from "../../packages/client/src/lib/connection-add-adaptive.js";
 
 // The Add window opens on the kind a job needs, and a Model can take only the jobs of its own kind.
-assert.deepEqual((["main", "images", "video", "voice", "decision", "stt"] as const).map(jobAddKind), [
+assert.deepEqual((["main", "images", "video", "voice", "music", "decision", "stt"] as const).map(jobAddKind), [
   "chat",
   "image",
   "video",
   "voice",
+  "music",
   "decision",
   undefined,
 ]);

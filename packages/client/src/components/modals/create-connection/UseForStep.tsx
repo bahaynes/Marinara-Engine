@@ -50,6 +50,7 @@ const JOB_OF: Partial<Record<UseKind, JobKey>> = {
   image: "images",
   video: "video",
   audio: "voice",
+  music: "music",
   decision: "decision",
 };
 type Use = {
@@ -235,7 +236,7 @@ export function UseForStep({ target, service, accounts, accountName, job, servic
       );
     }
     return mediaRowFor(
-      use.kind,
+      use.kind === "music" ? "audio" : use.kind,
       account,
       use.model,
       use.name,

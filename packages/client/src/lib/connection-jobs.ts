@@ -11,6 +11,7 @@ import {
   MessageCircleQuestion,
   MessageSquareText,
   Mic,
+  Music,
   Sparkles,
   VenetianMask,
   Volume2,
@@ -105,6 +106,13 @@ const JOB_LIST = [
     flag: "defaultForAgents",
     fallback: "fallbackForAgents",
   },
+  {
+    key: "music",
+    icon: Music,
+    kind: "music",
+    flag: "defaultForAgents",
+    fallback: "fallbackForAgents",
+  },
   { key: "stt", icon: Mic, device: "stt" },
   { key: "decision", icon: BrainCircuit, kind: "decision", flag: "defaultForAgents" },
   { key: "embeddings", icon: Database, kind: "chat" },
@@ -137,6 +145,7 @@ export const KIND_PROVIDER = {
   image: "image_generation",
   video: "video_generation",
   audio: "audio",
+  music: "audio_generation",
   decision: "decision",
 } as const;
 /** The Add window's filter for a picker kind. */
@@ -145,6 +154,7 @@ export const ADD_KIND: Record<ConnectionPickerKind, AddKind | undefined> = {
   image: "image",
   video: "video",
   audio: "voice",
+  music: "music",
   decision: "decision",
   all: undefined,
 };
@@ -174,6 +184,11 @@ export function catalogMatchesKind(
     const outputs = facts.outputModalities.map((output) => output.toLowerCase());
     // A model that also writes text, such as GPT Audio, speaks through the chat API, which Voice does not use.
     if (kind === "audio") return !outputs.includes("text") && outputs.some((output) => /^(audio|speech)$/.test(output));
+    if (kind === "music")
+      return facts.outputModalities.some(
+        (output) =>
+          output.toLowerCase() === kind || output.toLowerCase() === "audio" || output.toLowerCase() === "speech",
+      );
     return outputs.includes(kind);
   }
   // ponytail: names are only a fallback when the provider omits output modalities; a provider catalog with
@@ -289,7 +304,7 @@ export function foundForJob(
     if (job.key === "decision") return isChatProvider(provider) && !!model.capabilities?.logprobs;
     if (job.key === "embeddings") return isChatProvider(provider) && embedding(model);
     if (job.kind === "chat") return isChatProvider(provider) && catalogMatchesKind(model.id, model, "chat");
-    const kind = job.kind as MediaKind | undefined;
+    const kind = (job.kind === "music" ? "audio" : job.kind) as MediaKind | undefined;
     return !!kind && drives(provider, kind) && catalogMatchesKind(model.id, model, kind);
   };
   const hits = catalogs
