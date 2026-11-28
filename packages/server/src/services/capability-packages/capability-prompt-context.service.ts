@@ -51,6 +51,8 @@ export interface CapabilityPromptContextRequest {
    * Return the same text, but record nothing (no activity logs, no counters).
    */
   preview?: boolean;
+  /** Fork: packages whose agent-trial arm is off for this reply; their contributors are skipped. */
+  skipPackageIds?: string[];
 }
 
 /** Built-in game systems an experience can declare it replaces. Open set — undeclared stays built-in. */
@@ -175,6 +177,7 @@ export async function collectCapabilityPromptContext(
   const activeExperienceId =
     typeof request.chatMeta.gameExperienceId === "string" ? request.chatMeta.gameExperienceId : null;
   for (const [packageId, registration] of [...contributorsByPackage]) {
+    if (request.skipPackageIds?.includes(packageId)) continue;
     // Released while an earlier contributor ran (the package was disabled mid-turn): not invoked, not completed.
     if (contributorsByPackage.get(packageId) !== registration) continue;
     try {
