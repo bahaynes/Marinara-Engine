@@ -24,6 +24,8 @@ export interface CapabilityPromptContextRequest {
   placedAgentTypes?: string[];
   /** The preset's section wrap format, so a contributor's block matches the prompt around it. */
   wrapFormat?: "xml" | "markdown" | "none";
+  /** Fork: packages whose agent-trial arm is off for this reply; their contributors are skipped. */
+  skipPackageIds?: string[];
 }
 
 /** Built-in game systems an experience can declare it replaces. Open set — undeclared stays built-in. */
@@ -115,6 +117,7 @@ export async function collectCapabilityPromptContext(
   const activeExperienceId =
     typeof request.chatMeta.gameExperienceId === "string" ? request.chatMeta.gameExperienceId : null;
   for (const [packageId, contribute] of contributorsByPackage) {
+    if (request.skipPackageIds?.includes(packageId)) continue;
     try {
       const contribution = await withDeadline(contribute(request), `prompt-context contributor ${packageId}`);
       if (contribution === null || contribution === undefined) continue;
