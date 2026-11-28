@@ -2792,6 +2792,16 @@ export function createGenerationRunner(
         activeAgentIds: chatActiveAgentIds,
         personaFieldSettings,
       });
+      // Fork: agent trial. Agents still run; an "off" arm only keeps their output out of this reply's prompt.
+      const agentTrialArms = resolveAgentTrialArms({
+        chatMeta,
+        chatId: input.chatId,
+        anchorMessageId: agentTrialAnchorId(allChatMessages, input.regenerateMessageId ?? input.continueMessageId),
+        activeAgentIds: chatActiveAgentIds,
+      });
+      const agentTrialAllows = (agentType: string) => agentTrialArms?.[agentType] !== "off";
+      const promptActiveAgentIds = chatActiveAgentIds.filter(agentTrialAllows);
+      const agentTrialSkipPackageIds = Object.keys(agentTrialArms ?? {}).filter((id) => !agentTrialAllows(id));
       const agentPromptTemplateSelections = normalizeAgentPromptTemplateSelectionMap(chatMeta.agentPromptTemplateIds);
       const hasPerChatAgentList = chatActiveAgentIds.length > 0;
       const perChatAgentSet = new Set(chatActiveAgentIds);
@@ -3806,7 +3816,7 @@ export function createGenerationRunner(
             : activeChatSummary;
         const runtimeSectionEligibleAgentTypes = buildRuntimeAgentSectionEligibleTypes({
           enableAgents: promptEnableAgents,
-          activeAgentIds: chatActiveAgentIds,
+          activeAgentIds: promptActiveAgentIds,
           customAgentTrackers: shownTrackers.customAgentTrackers,
           chatMode,
           configuredAgents: pipelineConfiguredPromptAgents.map((agent) => ({
@@ -4608,7 +4618,7 @@ export function createGenerationRunner(
             recalledSummaries: activeChatSummarySource.recalledSummaries,
             ...(advancedMemoryEnabled ? { advancedMemory: {}, deferAdvancedMemory: true } : {}),
             enableAgents: promptEnableAgents,
-            activeAgentIds: chatActiveAgentIds,
+            activeAgentIds: promptActiveAgentIds,
             activeLorebookIds: chatActiveLorebookIds,
             forcedLorebookEntryIds: ownerSpatialProjection?.lorebookEntryIds ?? [],
             excludedLorebookIds: lorebookScopeExclusions.excludedLorebookIds,
@@ -6163,6 +6173,7 @@ export function createGenerationRunner(
               targetCharacterIds: promptTargetCharacterId ? [promptTargetCharacterId] : characterIds,
               personaId,
               placedAgentTypes: [...runtimeAgentSectionTypes],
+              ...(agentTrialSkipPackageIds.length ? { skipPackageIds: agentTrialSkipPackageIds } : {}),
               wrapFormat,
               regenerateMessageId: input.regenerateMessageId ?? null,
               currentLocation: capabilityPromptLocation(await ownerSpatialProjectionPromise, "game"),
@@ -6692,6 +6703,7 @@ export function createGenerationRunner(
               targetCharacterIds: promptTargetCharacterId ? [promptTargetCharacterId] : characterIds,
               personaId,
               placedAgentTypes: [...runtimeAgentSectionTypes],
+              ...(agentTrialSkipPackageIds.length ? { skipPackageIds: agentTrialSkipPackageIds } : {}),
               wrapFormat,
               regenerateMessageId: input.regenerateMessageId ?? null,
               currentLocation: capabilityPromptLocation(await ownerSpatialProjectionPromise, chatMode),
@@ -8202,6 +8214,7 @@ export function createGenerationRunner(
           messages: finalMessages,
           chatEnableAgents: promptEnableAgents,
           ...shownTrackers,
+          activeAgentIds: promptActiveAgentIds,
           latestGameState,
           beholderState: latestBeholderState,
           chatMetadata: chatMeta,
@@ -9021,7 +9034,9 @@ export function createGenerationRunner(
             : Promise.resolve(null);
 
           const [preGenResult, krResult, routerResult] = await Promise.all([preGenPromise, krPromise, krRouterPromise]);
-          contextInjections = [...reviewedAgentInjections, ...preGenResult];
+          contextInjections = [...reviewedAgentInjections, ...preGenResult].filter((injection) =>
+            agentTrialAllows(injection.agentType),
+          );
 
           // Failure gate: only block generation if a critical pre-gen agent failed
           // Secret plot maintenance shapes the hidden arc — generating without
@@ -9131,7 +9146,7 @@ export function createGenerationRunner(
           for (const inj of separatePreGenInjections) placeRuntimeAgentInjection(inj);
 
           // Inject KR output into the prompt
-          if (krResult?.success && krResult.data) {
+          if (krResult?.success && krResult.data && agentTrialAllows("knowledge-retrieval")) {
             const krText =
               typeof krResult.data === "string" ? krResult.data : ((krResult.data as { text?: string })?.text ?? "");
             if (krText) {
@@ -9141,7 +9156,7 @@ export function createGenerationRunner(
           }
 
           // Inject Router output into the prompt
-          if (routerResult?.success && routerResult.data) {
+          if (routerResult?.success && routerResult.data && agentTrialAllows("knowledge-router")) {
             const routerText =
               typeof routerResult.data === "string"
                 ? routerResult.data
@@ -9165,7 +9180,7 @@ export function createGenerationRunner(
           // Director nudges are one-shot and Secret Plot comes from its enabled memory state.
           // Never replay older planning directions or legacy Secret Plot Driver entries.
           const reusableCachedInjections = cached.filter(
-            (i) => i.agentType !== "director" && i.agentType !== "secret-plot-driver",
+            (i) => i.agentType !== "director" && i.agentType !== "secret-plot-driver" && agentTrialAllows(i.agentType),
           );
 
           if (reusableCachedInjections.length > 0) {
@@ -13559,6 +13574,8 @@ export function createGenerationRunner(
               encryptedReasoningItems,
               contextInjections,
             });
+            // Fork: which trial agents this reply's prompt saw; null clears a previous swipe's arms.
+            extraUpdate.agentTrial = agentTrialArms;
             // Continuing extends this swipe; a new or regenerated reply owns a fresh reference snapshot.
             if (
               chatMode === "roleplay" &&
