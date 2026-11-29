@@ -14,6 +14,8 @@ import type {
 import {
   COMBAT_PARTY_TEMPERAMENTS,
   DEFAULT_GAME_SYSTEM_PROMPT,
+  describeGameDeadlines,
+  formatGameClock,
   gameInventoryBagKey,
   resolveGameRatingGuidelines,
   gameContentBoundariesBlock,
@@ -1943,6 +1945,8 @@ export function buildRulesetRoleplayReminder(args: {
   woundedFoes?: string[];
   /** custom-mods: Game Mode's inventory, told as the Game Master is told it. */
   inventory?: GmInventoryPromptContext;
+  /** custom-mods: the chat's game clock as its settled [time:] tags leave it. */
+  time?: import("@marinara-engine/shared").GameClockState;
 }): string {
   const { ruleset } = args;
   const lines = [
@@ -1994,9 +1998,25 @@ export function buildRulesetRoleplayReminder(args: {
         : ["None."]),
     );
   }
+  if (args.time) lines.push(``, ...renderGameClockLines(args.time));
   if (ruleset.gmReference) lines.push(``, `RULES REFERENCE:`, ruleset.gmReference);
   lines.push(`</ruleset>`);
   return lines.join("\n");
+}
+
+/** custom-mods: the Engine keeps Roleplay's game clock, so the narrator never does time arithmetic
+ *  (the minutes and the countdown it kept in prose drifted against the player). */
+function renderGameClockLines(time: import("@marinara-engine/shared").GameClockState): string[] {
+  const left = describeGameDeadlines(time);
+  return [
+    `GAME TIME (the Engine keeps the clock):`,
+    time.now === null
+      ? `No clock yet. When the story first fixes the hour, write [time: set="HH:MM"] once.`
+      : `Now: ${formatGameClock(time.now)}.${left.length ? ` ${left.join("; ")}.` : ""}`,
+    `- [time: pass="N" for="what took it"] - N minutes pass, written where they pass. Charge what this reply's actions really take; a duration the player states is the duration. A reply in which no real time passes writes none.`,
+    `- [time: deadline="Name" at="HH:MM"] - a named time the story counts down to (the next HH:MM). [time: deadline="Name" clear] drops it once it no longer matters.`,
+    `Any time or time remaining you state in prose is the one given here, as it stood when this reply began. Never work out or state a different one. Only the Engine writes result, now and left.`,
+  ];
 }
 
 /** The ruleset rest the player's turn asks for by name ("we take a long rest"), the longest name that

@@ -13,6 +13,9 @@ import {
 import {
   BACKGROUND_CHOICE_NOTE_KEY,
   applyClockCommandTags,
+  applyTimeCommandTags,
+  readGameClockState,
+  type GameClockState,
   findImageStyleProfile,
   normalizeVideoGenerationUserSettings,
   TTS_SETTINGS_KEY,
@@ -5662,6 +5665,19 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         const roleplayRulesetTurn =
           chatMode === "roleplay" && chatMeta.gameRuleset != null && !chatMeta.multiplayer && !input.impersonate;
         let roleplayRulesetReminder = "";
+        // custom-mods: the game clock as the chat's settled [time:] tags leave it, read before the
+        // message a regeneration replaces. Read from every message, so a capped history keeps it.
+        let roleplayClockStart: GameClockState | null = null;
+        if (roleplayRulesetTurn) {
+          const regenIndex = input.regenerateMessageId
+            ? scopedMessages.findIndex((message: any) => message.id === input.regenerateMessageId)
+            : -1;
+          roleplayClockStart = readGameClockState(
+            (regenIndex >= 0 ? scopedMessages.slice(0, regenIndex) : scopedMessages).map((message: any) =>
+              typeof message.content === "string" ? message.content : "",
+            ),
+          );
+        }
         if (roleplayRulesetTurn) {
           const pinned = resolveGameRuleset(chatMeta, await loadRulesetRegistry());
           turnGameRuleset = pinned;
@@ -5731,6 +5747,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
                 playerAsksRest: rulesetRestAskedFor(definition, String(latestUserText).trimStart()),
                 checks: chatMeta.roleplayRulesetChecks !== false,
                 woundedFoes: woundedFoeLines(parseStoredRulesetLive(startSnapshot?.rulesetLive)),
+                ...(roleplayClockStart ? { time: roleplayClockStart } : {}),
                 ...(definition.items
                   ? {
                       inventory: {
@@ -11524,6 +11541,14 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             rulesetClocksAfterTurn = clockTurn.clocks;
             if (clockTurn.content !== fullResponse) {
               fullResponse = clockTurn.content;
+              contentReplaced = true;
+            }
+          }
+          // custom-mods: the reply's [time:] tags, settled from the clock its turn began with.
+          if (roleplayClockStart && fullResponse.includes("[time:")) {
+            const timeTurn = applyTimeCommandTags(fullResponse, roleplayClockStart);
+            if (timeTurn.content !== fullResponse) {
+              fullResponse = timeTurn.content;
               contentReplaced = true;
             }
           }

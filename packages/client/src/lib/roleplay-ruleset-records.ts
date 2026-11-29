@@ -14,6 +14,8 @@ import {
   createInventoryTagRegex,
   createLootTagRegex,
   createSkillCheckTagRegex,
+  createTimeCommandTagRegex,
+  describeSettledTimeTag,
   parseSkillCheckTagBody,
   readAttackTagAttributes,
   stripClockCommandTags,
@@ -49,10 +51,13 @@ function stripInventoryRecords(text: string): string {
 export function extractRoleplayRulesetRecords(content: string): RoleplayRulesetRecords {
   if (!content.includes("[")) return { text: content, checks: [] };
   // A command on a line of its own leaves an empty line behind; a paragraph break is all that stays.
-  const stripped = stripInventoryRecords(stripClockCommandTags(stripSheetCommandTags(content))).replace(
-    /\n{3,}/g,
-    "\n\n",
-  );
+  const stripped = stripInventoryRecords(stripClockCommandTags(stripSheetCommandTags(content)))
+    // custom-mods: a settled time pass stays in view, so the player sees every minute charged.
+    .replace(createTimeCommandTagRegex(), (_tag, body: string) => {
+      const line = describeSettledTimeTag(body);
+      return line ? `*${line}*` : "";
+    })
+    .replace(/\n{3,}/g, "\n\n");
   const checks: RoleplayRulesetCheck[] = [];
   let text = "";
   let last = 0;
