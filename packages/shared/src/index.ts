@@ -239,6 +239,7 @@ export * from "./utils/skill-check-format.js";
 export * from "./utils/skill-check-tag.js";
 export * from "./utils/attack-tag.js";
 export * from "./utils/clock-command-tag.js";
+export * from "./utils/time-command-tag.js";
 export * from "./utils/sheet-command-tag.js";
 export * from "./utils/agent-output.js";
 export * from "./utils/generation-guide.js";

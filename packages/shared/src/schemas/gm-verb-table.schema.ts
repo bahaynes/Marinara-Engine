@@ -84,6 +84,8 @@ export const RESERVED_GM_TAG_NAMES = Object.freeze([
   "branch",
   "choices",
   "clock",
+  // custom-mods: a ruleset Roleplay chat's game clock (time-command-tag.ts).
+  "time",
   "combat",
   "combat_result",
   "dialogue",
