@@ -1969,10 +1969,18 @@ export function buildRulesetRoleplayReminder(args: {
           `Wounded foes: ${args.woundedFoes?.length ? args.woundedFoes.join("; ") : "none"}.`,
         ]
       : []),
+    // custom-mods: solo play never turns on gear bookkeeping (a pick-roll "left on the bench" dodged
+    // a lockpicking check); the bag records what is worth counting.
+    `GEAR: Ordinary gear a character of their kind would carry (the tools of their trade, rope, light, rations, a bedroll) is with them unless the story has taken it. Never make a missing mundane item the reason an attempt fails or cannot be tried. The inventory is the record for magic items, limited consumables, loot and coin.`,
     ...renderRulesetSheetSection(ruleset, args.sheetBlocks, false),
     // custom-mods: every character carries their own bag, as in Game Mode.
     ...(args.inventory
-      ? [``, `INVENTORY:`, ...gmInventoryTagLines(args.inventory), ...gmInventoryListLines(args.inventory, true, false)]
+      ? [
+          ``,
+          `INVENTORY:`,
+          ...gmInventoryTagLines(args.inventory),
+          ...gmInventoryListLines(args.inventory, true, false, true),
+        ]
       : []),
   ];
   if (args.playerAsksRest) {
@@ -2069,6 +2077,8 @@ export function gmInventoryListLines(
   ctx: GmInventoryPromptContext,
   hasParty: boolean,
   partyDirected: boolean,
+  /** custom-mods: Roleplay assumes ordinary gear (its GEAR line); the bags record what is worth counting. */
+  assumeOrdinaryGear = false,
 ): string[] {
   const lines: string[] = [];
   // A nicknamed item is shown with its own name too, which is how the Game Master can also name it.
@@ -2139,7 +2149,13 @@ export function gmInventoryListLines(
   // In a game with money every purse is said, an empty one too, so the player's bag is listed even with
   // nothing in it: a Game Master never told a purse is empty narrates a buy the Engine then refuses.
   const withMoney = Boolean(normalizePromptText(ctx.inventoryPurses?.[gameInventoryBagKey(undefined)]));
-  const nobodyElse = withMoney ? [`Party members not listed carry nothing, coins included.`] : [];
+  const nobodyElse = withMoney
+    ? [
+        assumeOrdinaryGear
+          ? `Party members not listed carry no coins.`
+          : `Party members not listed carry nothing, coins included.`,
+      ]
+    : [];
   // Told an item is not there, a model makes it, or the light or fire it was for, with an ability
   // no sheet lists.
   const sheetAbilitiesOnly =
@@ -2180,7 +2196,7 @@ export function gmInventoryListLines(
     lines.push(
       ``,
       `${owner.name}${note ? ` (${note})` : ""} - ${owner.about}, everything the party carries: ${buildCompactInventoryLine(playerInventory) || "nothing"}`,
-      `${owner.others} a bag, pouch or gear of their own beyond this pack and what their sheet says they wear.${withMoney ? ` Its purse is the party's only money.` : ""} An item the pack does not list does not exist: if the player reaches for one, say in the story that it isn't there, and write no tag for it.`,
+      `${owner.others} a bag, pouch or gear of their own beyond this pack and what their sheet says they wear.${withMoney ? ` Its purse is the party's only money.` : ""} ${assumeOrdinaryGear ? `Ordinary gear is assumed as GEAR says; a magic item, limited consumable or loot the pack does not list does not exist: if the player reaches for one, say in the story that it isn't there, and write no tag for it.` : `An item the pack does not list does not exist: if the player reaches for one, say in the story that it isn't there, and write no tag for it.`}`,
       ...sheetAbilitiesOnly,
     );
   } else if (playerInventory.length > 0 || withMoney) {
