@@ -117,6 +117,12 @@ assert.doesNotMatch(
   /if \(impersonated\)[\s\S]{0,160}connectionId: null/u,
   "a CYOA impersonate must not chain a character reply",
 );
+// Fork: choices hydrate only while the newest turn is the assistant's, not under a later impersonated user turn.
+assert.match(
+  cyoaChoicesSource,
+  /if \(lastAssistant\?\.role !== "assistant" \|\| !lastAssistant\.extra\) return null;/u,
+  "saved CYOA choices must not reappear under a newer user turn",
+);
 assert.match(
   assignedSweepChatAreaSource,
   /savedUrl \?\? \(chat\.mode === "roleplay" \? useUIStore\.getState\(\)\.defaultRoleplayBackground : null\)/u,
