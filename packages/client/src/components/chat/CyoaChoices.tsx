@@ -76,8 +76,9 @@ export function CyoaChoices({ messages }: Props) {
   // Hydrate CYOA choices from the last assistant message's extras on mount / chat switch
   const persistedChoiceState = useMemo(() => {
     if (!messages) return null;
-    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
-    if (!lastAssistant?.extra) return null;
+    // Choices belong to the newest turn only; a later user turn (e.g. an impersonate) has answered them.
+    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant" || m.role === "user");
+    if (lastAssistant?.role !== "assistant" || !lastAssistant.extra) return null;
     let extra: Record<string, unknown>;
     try {
       extra = typeof lastAssistant.extra === "string" ? JSON.parse(lastAssistant.extra) : lastAssistant.extra;
