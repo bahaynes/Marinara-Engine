@@ -30,6 +30,7 @@ import {
 } from "../../lib/world-state-helpers";
 import { TrackerLockProvider, useTrackerLockContext } from "../../features/tracker-panel/components/TrackerLockContext";
 import { TrackerStateEditorButton } from "../../features/tracker-panel/components/TrackerStateEditorButton";
+import { RoleplayRulesetLauncherButtons, useRoleplayRulesetLaunch } from "./RoleplayRulesetLaunchers";
 import { buildInventoryTrackerEditPatch } from "../../features/tracker-panel/lib/inventory-tracker-edit";
 import { useTrackerFieldLockUpdater } from "../../features/tracker-panel/hooks/use-tracker-field-lock-updater";
 import type { GameStateEditorSectionId } from "../../lib/state-editor/game-state-editor-source";
@@ -473,11 +474,21 @@ function CombinedPlayerWidget({
 }) {
   const { t: localizeUi } = useUiTranslation();
   const close = () => useFloatingWindowStore.getState().closeWindow(MOBILE_PLAYER_WINDOW_ID);
+  // custom-mods: the phone's player tracker carries the ruleset sheet and inventory buttons too.
+  const rulesetLaunch = useRoleplayRulesetLaunch(chatId);
 
   return (
     <MobileTrackerWindow
       id={MOBILE_PLAYER_WINDOW_ID}
       chatId={chatId}
+      launchers={
+        <RoleplayRulesetLauncherButtons
+          chatId={chatId}
+          firstSheet={rulesetLaunch.firstSheet}
+          hasItems={rulesetLaunch.hasItems}
+          buttonClassName="mari-window__control"
+        />
+      }
       title={localizeUi("ui.chat.combinedplayerwidget.playerTracker")}
       icon={<Swords size="0.875rem" />}
       width={320}
@@ -524,6 +535,7 @@ function MobileTrackerWindow({
   id,
   chatId,
   stateEditorSection,
+  launchers,
   title,
   icon,
   banner,
@@ -532,6 +544,8 @@ function MobileTrackerWindow({
   children,
 }: {
   id: string;
+  /** Buttons shown before the State Editor button in the title bar. */
+  launchers?: ReactNode;
   /** The chat whose game state this sheet's tracker edits: gives its title bar the State Editor button. */
   chatId: string;
   /** Opens the editor on this tracker's own section instead of the first one. */
@@ -552,7 +566,12 @@ function MobileTrackerWindow({
       title={title}
       titleIcon={icon}
       closeLabel={t("window.controls.close")}
-      headerControls={<TrackerStateEditorButton chatId={chatId} sectionId={stateEditorSection} />}
+      headerControls={
+        <>
+          {launchers}
+          <TrackerStateEditorButton chatId={chatId} sectionId={stateEditorSection} />
+        </>
+      }
       presentation="sheet"
       sheetClassName={PHONE_SHEET_CLASS}
       minimizable={{ icon, banner, label: title }}
