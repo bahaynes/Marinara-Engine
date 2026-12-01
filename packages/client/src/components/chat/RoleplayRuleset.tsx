@@ -10,7 +10,7 @@
 // ──────────────────────────────────────────────
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Dices, Hammer, PencilRuler, Plus, ScrollText, Trash2, UserPlus } from "lucide-react";
+import { Dices, Hammer, PencilRuler, Plus, ScrollText, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation as useUiTranslation } from "react-i18next";
 import {
@@ -147,6 +147,23 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
     }
   }, [editable, source.data]);
 
+  // custom-mods: the model picks from what the builder offers and the builder works out the numbers;
+  // the sheet then opens in the builder for the player to review.
+  const [suggesting, setSuggesting] = useState<string | null>(null);
+  const suggestSheet = async (name: string) => {
+    setSuggesting(name);
+    try {
+      await api.post("/game-rulesets/roleplay-sheet-suggest", { chatId, name });
+      await queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
+      toast.success(localizeUi("chat.settings.ruleset.builtFromStory", { name }));
+      showSheet({ chatId, name, build: true });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : localizeUi("chat.settings.ruleset.buildFromStoryFailed"));
+    } finally {
+      setSuggesting(null);
+    }
+  };
+
   // Taking a removal back, then pinning again, which gives that member a sheet like any newcomer.
   const giveSheet = async (name: string) => {
     const key = normalizeCharacterLookupName(name);
@@ -249,6 +266,26 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
                       )}
                       {localizeUi(blank ? "chat.settings.ruleset.buildSheet" : "chat.settings.ruleset.openSheet")}
                     </button>
+                    {blank && (
+                      <button
+                        type="button"
+                        disabled={resolved.status !== "ok" || suggesting !== null}
+                        onClick={() => void suggestSheet(name)}
+                        title={localizeUi("chat.settings.ruleset.buildFromStoryHelp", { name })}
+                        className={smallButton}
+                      >
+                        <Sparkles
+                          size="0.6875rem"
+                          aria-hidden="true"
+                          className={suggesting === name ? "animate-pulse" : undefined}
+                        />
+                        {localizeUi(
+                          suggesting === name
+                            ? "chat.settings.ruleset.buildingFromStory"
+                            : "chat.settings.ruleset.buildFromStory",
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={updateChatMetadata.isPending}
