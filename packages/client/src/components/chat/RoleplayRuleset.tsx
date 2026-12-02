@@ -10,7 +10,7 @@
 // ──────────────────────────────────────────────
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Dices, Hammer, PencilRuler, Plus, ScrollText, Sparkles, Trash2, UserPlus } from "lucide-react";
+import { Dices, Download, Hammer, PencilRuler, Plus, ScrollText, Sparkles, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation as useUiTranslation } from "react-i18next";
 import {
@@ -164,6 +164,29 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
     }
   };
 
+  // custom-mods: replace a member's sheet with their public D&D Beyond character, then open it to review.
+  const [ddbFor, setDdbFor] = useState<string | null>(null);
+  const [ddbUrl, setDdbUrl] = useState("");
+  const [ddbImporting, setDdbImporting] = useState(false);
+  const importFromDndBeyond = async (name: string) => {
+    if (!ddbUrl.trim()) return;
+    setDdbImporting(true);
+    try {
+      await api.post("/game-rulesets/dndbeyond-import", { chatId, name, url: ddbUrl.trim() });
+      await queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
+      toast.success(localizeUi("chat.settings.ruleset.importedFromDndBeyond", { name }));
+      setDdbFor(null);
+      setDdbUrl("");
+      showSheet({ chatId, name, build: false });
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : localizeUi("chat.settings.ruleset.importFromDndBeyondFailed"),
+      );
+    } finally {
+      setDdbImporting(false);
+    }
+  };
+
   // Taking a removal back, then pinning again, which gives that member a sheet like any newcomer.
   const giveSheet = async (name: string) => {
     const key = normalizeCharacterLookupName(name);
@@ -244,7 +267,7 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
                   resolved.status === "ok" &&
                   isBlankRoleplaySheet(resolved.definition, findCard(metadata, name)?.rulesetSheet);
                 return (
-                  <li key={name} className="flex items-center gap-1.5 text-xs">
+                  <li key={name} className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="min-w-0 flex-1 truncate text-[var(--foreground)]">
                       {name}
                       {blank && (
@@ -288,6 +311,17 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
                     )}
                     <button
                       type="button"
+                      disabled={resolved.status !== "ok" || ddbImporting}
+                      onClick={() => setDdbFor(ddbFor === name ? null : name)}
+                      aria-expanded={ddbFor === name}
+                      title={localizeUi("chat.settings.ruleset.importFromDndBeyondHelp", { name })}
+                      className={smallButton}
+                    >
+                      <Download size="0.6875rem" aria-hidden="true" />
+                      {localizeUi("chat.settings.ruleset.importFromDndBeyond")}
+                    </button>
+                    <button
+                      type="button"
                       disabled={updateChatMetadata.isPending}
                       onClick={() => void removeSheet(name)}
                       aria-label={localizeUi("chat.settings.ruleset.removeButton", { name })}
@@ -296,6 +330,31 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
                     >
                       <Trash2 size="0.6875rem" aria-hidden="true" />
                     </button>
+                    {ddbFor === name && (
+                      <form
+                        className="flex basis-full items-center gap-1.5"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void importFromDndBeyond(name);
+                        }}
+                      >
+                        <input
+                          type="url"
+                          value={ddbUrl}
+                          onChange={(event) => setDdbUrl(event.target.value)}
+                          placeholder={localizeUi("chat.settings.ruleset.dndBeyondLinkPlaceholder")}
+                          aria-label={localizeUi("chat.settings.ruleset.dndBeyondLinkAria", { name })}
+                          className="min-w-0 flex-1 rounded-md bg-[var(--secondary)] px-2 py-1 text-[0.6875rem] ring-1 ring-[var(--border)]"
+                        />
+                        <button type="submit" disabled={ddbImporting || !ddbUrl.trim()} className={smallButton}>
+                          {localizeUi(
+                            ddbImporting
+                              ? "chat.settings.ruleset.importingFromDndBeyond"
+                              : "chat.settings.ruleset.importFromDndBeyondGo",
+                          )}
+                        </button>
+                      </form>
+                    )}
                   </li>
                 );
               })}

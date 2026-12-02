@@ -42,6 +42,7 @@ import { saveGamePartySheet } from "../services/game/game-party-sheet.service.js
 import { moveGameRulesetVersion } from "../services/game/game-ruleset-version.service.js";
 import { pinRoleplayRuleset } from "../services/game/roleplay-ruleset.service.js";
 import { suggestRoleplaySheet } from "../services/game/roleplay-sheet-suggest.service.js";
+import { importDndBeyondSheet } from "../services/game/dndbeyond-sheet-import.service.js";
 import { logger } from "../lib/logger.js";
 import { requirePrivilegedAccess } from "../middleware/privileged-gate.js";
 import { GAME_RULESETS_RATE_LIMIT } from "../middleware/rate-limit.js";
@@ -268,6 +269,14 @@ const roleplaySheetSuggestRequestSchema = z
   })
   .strict();
 
+const dndBeyondImportRequestSchema = z
+  .object({
+    chatId: z.string().min(1).max(200),
+    name: z.string().trim().min(1).max(200),
+    url: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
 export async function gameRulesetsRoutes(app: FastifyInstance) {
   // A game moved onto a newer stored version of its imported ruleset, from the Journal. The game's
   // own choice, as its other settings are: not an administrative gate.
@@ -324,6 +333,16 @@ export async function gameRulesetsRoutes(app: FastifyInstance) {
     } finally {
       reply.raw.off("close", onClose);
     }
+  });
+
+  // custom-mods: replace a Roleplay member's sheet with their public D&D Beyond character, for the
+  // player to review (dndbeyond-sheet-import.service.ts).
+  app.post("/dndbeyond-import", { config: { rateLimit: GAME_RULESETS_RATE_LIMIT } }, async (req, reply) => {
+    const input = parseBody(dndBeyondImportRequestSchema, req.body, reply, "Invalid request");
+    if (!input) return reply;
+    const imported = await importDndBeyondSheet(app.db, input);
+    if (!imported.ok) return reply.status(imported.status).send({ error: imported.error });
+    return { characterName: imported.characterName };
   });
 
   app.post("/import", { bodyLimit: IMPORT_BODY_LIMIT }, async (req, reply) => {
