@@ -2,7 +2,8 @@
 // custom-mods: fill a Roleplay member's 5e ruleset sheet from their D&D Beyond character
 //
 // The player pastes a D&D Beyond character link in Chat Settings > Ruleset. The server reads the
-// character-service JSON (public characters need no login; a private one is refused with a hint),
+// character-service JSON (public characters need no login; for a private one the player pastes their
+// D&D Beyond CobaltSession cookie, which is traded for a short-lived token and never stored),
 // maps it onto the sheet and saves it on the chat's copy of the card, never the library card. The
 // sheet then opens for review.
 //
@@ -11,9 +12,10 @@
 // Every value goes through the ruleset's own field and column specs (unknown ids dropped, text cut
 // to the column's limit, numbers clamped), so the same mapping serves 5e-2024 and 5e-2014.
 //
-// ponytail: the AC and HP arithmetic covers worn armor, shields, item and feat bonuses and fixed
-// HP; Unarmored Defense, Draconic Resilience and other formula ACs come through as the base 10 + Dex
-// and the player corrects them in review. Upgrade path: read D&D Beyond's `set` AC modifiers.
+// ponytail: the AC arithmetic covers worn armor, shields, unarmored formulas (Unarmored Defense,
+// Draconic Resilience), item, feat and custom bonuses and the AC override, as ddb-importer reads
+// them; Mage Armor and other spell ACs are not on the sheet's JSON and stay for review. Upgrade
+// path: ddb-importer's src/parser/character/ac.ts covers the rest (dual wielder, natural armor).
 // ──────────────────────────────────────────────
 import {
   normalizeCharacterLookupName,
@@ -147,20 +149,46 @@ export function readDndBeyondCharacter(c: Ddb) {
     if (rank && typeof m.subType === "string") training.set(m.subType, Math.max(training.get(m.subType) ?? 0, rank));
   }
 
-  // AC: worn armor (Dex capped by its type) or 10 + Dex, plus shields and every AC bonus.
+  // AC: worn armor (Dex capped by its type) or the best unarmored formula, plus shields and bonuses.
+  // Unarmored formulas are `set unarmored-armor-class` modifiers: 10 + Dex (capped or ignored by
+  // other modifiers) + the modifier of the ability in `statId` (Wis, Con) + a flat `value`.
+  const statMod = (statId: unknown) => {
+    const id = ABILITIES[Number(statId) - 1];
+    return id ? abilityMod(abilities[id] ?? 10) : 0;
+  };
   const dex = abilityMod(abilities.dex ?? 10);
-  let armorBase = 10 + dex;
+  const sum = (list: Ddb[]) => list.reduce((total, m) => total + modValue(m), 0);
+  let armorBase: number | null = null;
   let shield = 0;
   for (const item of c.inventory ?? []) {
     const d = item?.definition;
     if (!item?.equipped || d?.filterType !== "Armor") continue;
     const ac = Number(d.armorClass) || 0;
-    if (d.armorTypeId === 4) shield += ac;
-    else if (d.armorTypeId === 1) armorBase = ac + dex;
-    else if (d.armorTypeId === 2) armorBase = ac + Math.min(dex, 2);
-    else if (d.armorTypeId === 3) armorBase = ac;
+    const mediumDex = Math.max(2, ...of("set", "ac-max-dex-armored-modifier").map(modValue));
+    let base: number | null = null;
+    if (d.armorTypeId === 4) shield = Math.max(shield, ac);
+    else if (d.armorTypeId === 1) base = ac + dex;
+    else if (d.armorTypeId === 2) base = ac + Math.min(dex, mediumDex);
+    else if (d.armorTypeId === 3) base = ac;
+    if (base !== null) armorBase = Math.max(armorBase ?? 0, base);
   }
-  const ac = armorBase + shield + of("bonus", "armor-class").reduce((sum, m) => sum + modValue(m), 0);
+  let bodyAc: number;
+  if (armorBase === null) {
+    const dexCap = of("ignore", "unarmored-dex-ac-bonus").length
+      ? 0
+      : Math.min(20, ...of("set", "ac-max-dex-modifier").map(modValue));
+    const formulas = of("set", "unarmored-armor-class")
+      .filter((m) => m.isGranted !== false)
+      .map((m) => 10 + Math.max(0, Math.min(dex, dexCap)) + statMod(m.statId) + modValue(m));
+    bodyAc = Math.max(10 + dex, ...formulas) + sum(of("bonus", "unarmored-armor-class"));
+  } else bodyAc = armorBase + sum(of("bonus", "armored-armor-class"));
+  // characterValues: typeId 1 is the player's AC override; 2 and 3 are their magic and misc bonuses.
+  const values = (Array.isArray(c.characterValues) ? c.characterValues : []) as Ddb[];
+  const override = Number(values.find((v) => v?.typeId === 1)?.value) || 0;
+  const custom = values
+    .filter((v) => v?.typeId === 2 || v?.typeId === 3)
+    .reduce((t, v) => t + (Number(v.value) || 0), 0);
+  const ac = override > 0 ? override : bodyAc + shield + sum(of("bonus", "armor-class")) + custom;
 
   const conMod = abilityMod(abilities.con ?? 10);
   const hpPerLevel = of("bonus", "hit-points-per-level").reduce((sum, m) => sum + modValue(m), 0);
@@ -484,22 +512,56 @@ export function dndBeyondSheetBuild(
 export type DndBeyondImportOutcome =
   { ok: true; envelope: RulesetSheetEnvelope; characterName: string } | { ok: false; status: number; error: string };
 
+const USER_AGENT = "Mozilla/5.0 (Marinara Engine sheet import)";
+
+/** Trade the player's CobaltSession cookie for the bearer token D&D Beyond's services take (as ddb-proxy does). */
+async function dndBeyondToken(
+  cobalt: string,
+  signal: AbortSignal,
+): Promise<{ ok: true; token: string } | { ok: false; status: number; error: string }> {
+  const value = cobalt.trim().replace(/^CobaltSession=/i, "");
+  if (!/^[\w.\-~+/=%]+$/.test(value)) return { ok: false, status: 400, error: "That is not a CobaltSession cookie." };
+  try {
+    const response = await fetch("https://auth-service.dndbeyond.com/v1/cobalt-token", {
+      method: "POST",
+      headers: { Cookie: `CobaltSession=${value}`, "User-Agent": USER_AGENT },
+      signal,
+    });
+    const token = response.ok ? ((await response.json()) as Ddb)?.token : null;
+    if (typeof token === "string" && token) return { ok: true, token };
+    return { ok: false, status: 400, error: "D&D Beyond did not accept that cookie. Copy a fresh CobaltSession." };
+  } catch (error) {
+    logger.warn(error, "[roleplay/dndbeyond-import] Cobalt token exchange failed");
+    return { ok: false, status: 502, error: "D&D Beyond could not be reached." };
+  }
+}
+
 async function fetchDndBeyondCharacter(
   id: string,
+  cobalt: string | undefined,
   signal?: AbortSignal,
 ): Promise<{ ok: true; data: Ddb } | { ok: false; status: number; error: string }> {
   const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const headers: Record<string, string> = { Accept: "application/json", "User-Agent": USER_AGENT };
+  if (cobalt?.trim()) {
+    const auth = await dndBeyondToken(cobalt, combined);
+    if (!auth.ok) return auth;
+    headers.Authorization = `Bearer ${auth.token}`;
+  }
   let response: Response;
   try {
     response = await fetch(`https://character-service.dndbeyond.com/character/v5/character/${id}`, {
-      headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (Marinara Engine sheet import)" },
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers,
+      signal: combined,
     });
   } catch (error) {
     logger.warn(error, "[roleplay/dndbeyond-import] Fetch of character %s failed", id);
     return { ok: false, status: 502, error: "D&D Beyond could not be reached." };
   }
-  const privateHint = "D&D Beyond would not share that character. Set its Character Privacy to Public and try again.";
+  const privateHint = headers.Authorization
+    ? "D&D Beyond would not share that character with that login. Use the cookie of the account that owns it or is in its campaign."
+    : "D&D Beyond would not share that character. Set its Character Privacy to Public, or paste your CobaltSession cookie.";
   if (response.status === 401 || response.status === 403 || response.status === 404)
     return { ok: false, status: 400, error: privateHint };
   if (!response.ok) return { ok: false, status: 502, error: `D&D Beyond answered ${response.status}.` };
@@ -521,7 +583,7 @@ async function fetchDndBeyondCharacter(
 /** Replace `name`'s sheet in a Roleplay chat with their D&D Beyond character, ready for review. */
 export async function importDndBeyondSheet(
   db: DB,
-  input: { chatId: string; name: string; url: string; signal?: AbortSignal },
+  input: { chatId: string; name: string; url: string; cobalt?: string; signal?: AbortSignal },
 ): Promise<DndBeyondImportOutcome> {
   const characterId = dndBeyondCharacterId(input.url);
   if (!characterId) return { ok: false, status: 400, error: "That is not a D&D Beyond character link." };
@@ -539,7 +601,7 @@ export async function importDndBeyondSheet(
   const card = cards.find((entry) => normalizeCharacterLookupName(entry.name ?? "") === key);
   if (!card) return { ok: false, status: 404, error: `${input.name} has no sheet in this chat.` };
 
-  const fetched = await fetchDndBeyondCharacter(characterId, input.signal);
+  const fetched = await fetchDndBeyondCharacter(characterId, input.cobalt, input.signal);
   if (!fetched.ok) return fetched;
 
   // Live state on the envelope (anything beside build) stays; the guided builder's record does not

@@ -164,19 +164,27 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
     }
   };
 
-  // custom-mods: replace a member's sheet with their public D&D Beyond character, then open it to review.
+  // custom-mods: replace a member's sheet with their D&D Beyond character, then open it to review. A
+  // private character needs the owner's CobaltSession cookie; it goes with this request only.
   const [ddbFor, setDdbFor] = useState<string | null>(null);
   const [ddbUrl, setDdbUrl] = useState("");
+  const [ddbCobalt, setDdbCobalt] = useState("");
   const [ddbImporting, setDdbImporting] = useState(false);
   const importFromDndBeyond = async (name: string) => {
     if (!ddbUrl.trim()) return;
     setDdbImporting(true);
     try {
-      await api.post("/game-rulesets/dndbeyond-import", { chatId, name, url: ddbUrl.trim() });
+      await api.post("/game-rulesets/dndbeyond-import", {
+        chatId,
+        name,
+        url: ddbUrl.trim(),
+        ...(ddbCobalt.trim() ? { cobalt: ddbCobalt.trim() } : {}),
+      });
       await queryClient.invalidateQueries({ queryKey: chatKeys.detail(chatId) });
       toast.success(localizeUi("chat.settings.ruleset.importedFromDndBeyond", { name }));
       setDdbFor(null);
       setDdbUrl("");
+      setDdbCobalt("");
       showSheet({ chatId, name, build: false });
     } catch (error) {
       toast.error(
@@ -345,6 +353,16 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
                           placeholder={localizeUi("chat.settings.ruleset.dndBeyondLinkPlaceholder")}
                           aria-label={localizeUi("chat.settings.ruleset.dndBeyondLinkAria", { name })}
                           className="min-w-0 flex-1 rounded-md bg-[var(--secondary)] px-2 py-1 text-[0.6875rem] ring-1 ring-[var(--border)]"
+                        />
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          value={ddbCobalt}
+                          onChange={(event) => setDdbCobalt(event.target.value)}
+                          placeholder={localizeUi("chat.settings.ruleset.dndBeyondCobaltPlaceholder")}
+                          aria-label={localizeUi("chat.settings.ruleset.dndBeyondCobaltAria")}
+                          title={localizeUi("chat.settings.ruleset.dndBeyondCobaltHelp")}
+                          className="w-28 min-w-0 rounded-md bg-[var(--secondary)] px-2 py-1 text-[0.6875rem] ring-1 ring-[var(--border)]"
                         />
                         <button type="submit" disabled={ddbImporting || !ddbUrl.trim()} className={smallButton}>
                           {localizeUi(

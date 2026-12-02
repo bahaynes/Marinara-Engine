@@ -274,6 +274,8 @@ const dndBeyondImportRequestSchema = z
     chatId: z.string().min(1).max(200),
     name: z.string().trim().min(1).max(200),
     url: z.string().trim().min(1).max(500),
+    // A private character's owner's D&D Beyond CobaltSession cookie, used for this request only.
+    cobalt: z.string().trim().max(4000).optional(),
   })
   .strict();
 
@@ -335,7 +337,7 @@ export async function gameRulesetsRoutes(app: FastifyInstance) {
     }
   });
 
-  // custom-mods: replace a Roleplay member's sheet with their public D&D Beyond character, for the
+  // custom-mods: replace a Roleplay member's sheet with their D&D Beyond character, for the
   // player to review (dndbeyond-sheet-import.service.ts).
   app.post("/dndbeyond-import", { config: { rateLimit: GAME_RULESETS_RATE_LIMIT } }, async (req, reply) => {
     const input = parseBody(dndBeyondImportRequestSchema, req.body, reply, "Invalid request");

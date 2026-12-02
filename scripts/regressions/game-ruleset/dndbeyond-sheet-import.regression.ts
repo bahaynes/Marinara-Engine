@@ -106,4 +106,37 @@ assert.deepEqual(
 );
 assert.ok((build.lists.proficiencies ?? []).some((row) => row.name === "Languages: Sylvan"));
 
+// Unarmored formulas: a monk (Dex 16, Wis 16) gets 10 + Dex + Wis; a bonus to unarmored AC adds;
+// armored-only bonuses do not; a tortle-style shell ignores Dex; the player's AC override wins.
+const unarmored = (mods: object[], extra: object = {}) =>
+  dndBeyondSheetBuild(definition, {
+    ...character,
+    stats: [10, 16, 12, 10, 16, 10].map((value, i) => ({ id: i + 1, value })),
+    feats: [],
+    inventory: [],
+    modifiers: { class: mods },
+    ...extra,
+  }).fields.ac;
+const monk = { type: "set", subType: "unarmored-armor-class", statId: 5, value: null, isGranted: true };
+assert.equal(unarmored([]), 13, "no formula: 10 + Dex");
+assert.equal(unarmored([monk]), 16, "Unarmored Defense: 10 + Dex 3 + Wis 3");
+assert.equal(
+  unarmored([
+    monk,
+    { type: "bonus", subType: "unarmored-armor-class", value: 1 },
+    { type: "bonus", subType: "armored-armor-class", value: 1 },
+  ]),
+  17,
+  "an unarmored bonus counts, an armored one does not",
+);
+assert.equal(
+  unarmored([
+    { type: "set", subType: "unarmored-armor-class", statId: null, value: 7 },
+    { type: "ignore", subType: "unarmored-dex-ac-bonus" },
+  ]),
+  17,
+  "a flat shell ignores Dex",
+);
+assert.equal(unarmored([monk], { characterValues: [{ typeId: 1, value: 20 }] }), 20, "the AC override wins");
+
 console.log("dndbeyond-sheet-import: ok");
