@@ -320,7 +320,15 @@ export function RoleplayRulesetSettings({ chatId, metadata }: { chatId: string; 
                     <button
                       type="button"
                       disabled={resolved.status !== "ok" || ddbImporting}
-                      onClick={() => setDdbFor(ddbFor === name ? null : name)}
+                      onClick={() => {
+                        // Offer the character this sheet was last imported from, for a re-import.
+                        const id = (
+                          findCard(metadata, name)?.rulesetSheet as { dndBeyondCharacterId?: unknown } | undefined
+                        )?.dndBeyondCharacterId;
+                        setDdbUrl(typeof id === "string" ? `https://www.dndbeyond.com/characters/${id}` : "");
+                        setDdbCobalt("");
+                        setDdbFor(ddbFor === name ? null : name);
+                      }}
                       aria-expanded={ddbFor === name}
                       title={localizeUi("chat.settings.ruleset.importFromDndBeyondHelp", { name })}
                       className={smallButton}

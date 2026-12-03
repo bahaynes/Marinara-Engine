@@ -605,7 +605,7 @@ export async function importDndBeyondSheet(
   if (!fetched.ok) return fetched;
 
   // Live state on the envelope (anything beside build) stays; the guided builder's record does not
-  // describe the imported build, so it goes.
+  // describe the imported build, so it goes. The character id stays so the form can offer a re-import.
   const previous = (card.rulesetSheet && typeof card.rulesetSheet === "object" ? card.rulesetSheet : {}) as Record<
     string,
     unknown
@@ -614,7 +614,12 @@ export async function importDndBeyondSheet(
   let envelope: RulesetSheetEnvelope | null = null;
   for (const limit of [Infinity, 1500, 600]) {
     const build = dndBeyondSheetBuild(definition, fetched.data, limit);
-    const candidate = { ...kept, v: definition.sheet.version, build } as RulesetSheetEnvelope;
+    const candidate = {
+      ...kept,
+      v: definition.sheet.version,
+      build,
+      dndBeyondCharacterId: characterId,
+    } as RulesetSheetEnvelope;
     if (new TextEncoder().encode(JSON.stringify(candidate)).length > RULESET_SHEET_MAX_BYTES) continue;
     const issues = rulesetSheetBuildIssues(definition, build);
     if (issues.length > 0) {
