@@ -161,6 +161,8 @@ export interface RulesetItemFacts {
   use?: RulesetItemUseFact;
   /** Its further uses (custom-mods), each named by its menu label. */
   moreUses?: RulesetItemUseFact[];
+  /** Its summary is read beside its rules (custom-mods). */
+  showsSummary?: true;
   /** Its switch (1.170): what it is called and the budget's label a fight turns it with. */
   toggle?: { label: string; budget: string };
 }
@@ -1073,6 +1075,7 @@ export function rulesetItemFacts(
     ...(item.use ? { use: rulesetItemUseFacts(definition, item, item.use) } : {}),
     // ponytail: a further use's own count (`uses`) is not said, only the item's charges a use spends;
     // add it to the fact if the Game Master miscounts once-a-dawn powers.
+    ...(item.showsSummary ? { showsSummary: true as const } : {}),
     ...(item.moreUses?.length
       ? {
           moreUses: item.moreUses.map((more) => ({
@@ -1691,10 +1694,9 @@ export function rulesetItemPromptFacts(facts: RulesetItemFacts, summary?: string
     facts.use ? rulesetItemUseText(facts.use) : "",
     ...(facts.moreUses ?? []).map(rulesetItemUseText),
     facts.toggle ? `${facts.toggle.label} turned on or off (${facts.toggle.budget})` : "",
-    // An item whose uses carry their own words (custom-mods) keeps its summary for what they leave out.
+    // An item that says so (custom-mods) keeps its summary beside its rules, for what they leave out.
     summary?.trim() &&
-    ([facts.use, ...(facts.moreUses ?? [])].some((use) => use?.text) ||
-      (!facts.attack && !facts.use && !facts.toggle && !effects.length && !needs.length))
+    (facts.showsSummary || (!facts.attack && !facts.use && !facts.toggle && !effects.length && !needs.length))
       ? promptSummary(summary)
       : "",
   ]

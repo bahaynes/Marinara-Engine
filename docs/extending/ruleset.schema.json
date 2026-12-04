@@ -118932,6 +118932,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "showsSummary": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "worn": {
                       "type": "object",
                       "properties": {
