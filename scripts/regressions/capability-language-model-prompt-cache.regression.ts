@@ -340,7 +340,8 @@ try {
     settings = {};
     await accountDefault.chatComplete(unmarked);
     assert.equal(settings.fastMode, false, "the call reached the SDK");
-    assert.equal(settings.promptCacheTtl, undefined, "left out, Claude's account default, as in its chats");
+    // custom-mods: explicit "5m" when off so the Claude CLI doesn't silently pick 1h on a subscription.
+    assert.equal(settings.promptCacheTtl, "5m", "explicit 5m when extended cache TTL is off");
     __setSdkForTesting(null);
   }
 
