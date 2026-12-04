@@ -4584,7 +4584,12 @@ export function useGenerate() {
             toast.success(translate("ui.chat.customAgentBackfill.completed"));
           } else if (agentResultCount === 0) {
             toast.warning("No agents ran. Add tracker agents to this chat or check their connection settings.");
-          } else if (isTrackerRetry && trackerCandidateResultCount > 0 && trackerPatchCount === 0 && !wardrobeChangeReceived) {
+          } else if (
+            isTrackerRetry &&
+            trackerCandidateResultCount > 0 &&
+            trackerPatchCount === 0 &&
+            !wardrobeChangeReceived
+          ) {
             toast.warning("Agent run finished, but no tracker changes were returned.");
           } else {
             toast.success("Agent retry completed");

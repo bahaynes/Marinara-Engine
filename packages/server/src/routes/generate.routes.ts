@@ -16176,28 +16176,6 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
                       let illustratorRefImages: string[] | undefined;
                       let illustratorRefRoles: ReturnType<typeof referenceRoleOf>[] | undefined;
                       const referenceRoom = referencePictureRoom(imageDefaults);
-                      // custom-mods (Illustrator 2): opt-in present-character gating and request-ordered refs.
-                      const requestOrderedReferences = imagePromptAgent?.settings?.referenceOrder === "requested";
-                      let requestedReferenceNames = illCharacters.filter(
-                        (name): name is string => typeof name === "string",
-                      );
-                      if (imagePromptAgent?.settings?.presentCharactersOnly === true) {
-                        const turnSnapshot = await gameStateStore
-                          .getByChatAndMessage(input.chatId, messageId, targetSwipeIndex)
-                          .catch(() => null);
-                        const presence = filterToPresentCharacters(
-                          requestedReferenceNames,
-                          turnSnapshot
-                            ? parseGameStateRow(turnSnapshot as Record<string, unknown>).presentCharacters
-                            : null,
-                          identity?.source === "persona" ? personaName : null,
-                          completedResponse,
-                        );
-                        if (presence.dropped.length > 0) {
-                          logger.debug("[illustrator] Dropped absent characters: %s", presence.dropped.join(", "));
-                        }
-                        requestedReferenceNames = presence.kept;
-                      }
                       if (useAvatarRefs) {
                         // custom-mods: card-less people with known looks get a portrait before their first picture.
                         illustratorNpcCast = await ensureIllustratorNpcPortraits({
