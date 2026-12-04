@@ -12096,6 +12096,9 @@ export const rulesetItemUseSchema = catalogMechanicsObject
     /** What the menu calls it in place of the item's name (Capability API 1.378): "Scatter ball
      *  bearings". Its count left still shows beside it. */
     title: promptSafeText(60).optional(),
+    /** What it does, in the ruleset's words, for the Game Master beside its numbers (custom-mods):
+     *  "regain one expended spell slot of level 3 or lower". The numbers stay the Engine's to run. */
+    text: promptSafeText(300).optional(),
     /** More charges its user may spend on it (Capability API 1.269), up to `max` beyond `charges`:
      *  each adds `amount` and `targets`, and counts as one step of a higher cost (a Staff of Power's
      *  spell cast at a higher level, a Staff of Striking's 1d6 force a charge). */

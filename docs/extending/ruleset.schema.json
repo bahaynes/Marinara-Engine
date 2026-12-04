@@ -161614,6 +161614,11 @@
                           "minLength": 1,
                           "maxLength": 60
                         },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
                         "chargeStep": {
                           "type": "object",
                           "properties": {
@@ -188526,6 +188531,11 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 60
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
                               },
                               "chargeStep": {
                                 "type": "object",
@@ -215443,6 +215453,11 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 60
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
                               },
                               "chargeStep": {
                                 "type": "object",
