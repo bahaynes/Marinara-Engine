@@ -1858,9 +1858,10 @@ export async function prefillAgentBatch(
           getAgentContextSources(config).chatHistory ? normalizeAgentContextSize(config.settings.contextSize) : 0,
         ),
       );
+      const { systemPrompt, turnContext, authorNotes } = buildBatchSystemPrompt(batched, context, renderedTemplates);
       const messages = prepareAgentProviderMessages(
         buildAgentMessages(
-          buildBatchSystemPrompt(batched, context, renderedTemplates),
+          systemPrompt,
           context,
           "__batch__",
           batchContextSize,
@@ -1868,6 +1869,8 @@ export async function prefillAgentBatch(
           {
             includeTrackerData: getBatchContextSources(batched).trackerData,
             outputFormatBlock: buildAgentOutputFormatBlock(batched, context, renderedTemplates),
+            turnContext,
+            authorNotes,
           },
         ),
       );

@@ -536,7 +536,7 @@ export class ClaudeSubscriptionProvider extends BaseLLMProvider {
       // 1 hour on a subscription, so "off" would silently mean one hour too.
       settings: {
         fastMode: this.fastMode,
-        promptCacheTtl: options.anthropicExtendedCacheTtl ? ("1h" as const) : ("5m" as const),
+        promptCacheTtl: promptCacheTtl ?? ("5m" as const),
       },
     };
     if (systemPrompt !== undefined) sdkOptions.systemPrompt = systemPrompt;
