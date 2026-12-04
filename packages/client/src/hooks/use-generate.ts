@@ -4937,7 +4937,12 @@ export function useGenerate() {
             toast.warning(translate("generation.agentRetry.noAgentsRan"));
           } else if (options?.trackerBackfill) {
             toast.success(translate("chat.trackers.backfill.completed"));
-          } else if (isTrackerRetry && trackerCandidateResultCount > 0 && trackerPatchCount === 0 && !wardrobeChangeReceived) {
+          } else if (
+            isTrackerRetry &&
+            trackerCandidateResultCount > 0 &&
+            trackerPatchCount === 0 &&
+            !wardrobeChangeReceived
+          ) {
             toast.warning(translate("generation.agentRetry.noTrackerChanges"));
           } else {
             toast.success(translate("generation.agentRetry.done"));

@@ -18,7 +18,7 @@ import {
   isComfyLayoutCharacterPromptInstruction,
   rewriteIllustratorTemplateForComfyLayout,
 } from "../image/comfyui-layout-placeholders.js";
-import { debugJson, logger } from "../../lib/logger.js";
+import { debugJson } from "../../lib/logger.js";
 import { messageTextWithImagesForLog } from "../../lib/log-redaction.js";
 import {
   agentRequestOptions,
