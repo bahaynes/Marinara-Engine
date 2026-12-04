@@ -88,7 +88,7 @@ const typesOf = new Function(
   ts.transpile(`${list.slice(list.indexOf("const TYPES ="), list.indexOf("const TILE =")).replace("export ", "")}
 return typesOf;`),
 )(kindsOf, NATIVE_DECISION_SOURCE, mediaBackendOf);
-const musicTiles = ["music:elevenlabs", "music:sunoapi", "music:custom"];
+const musicTiles = ["music:elevenlabs", "music:sunoapi", "music:custom", "music:comfyui"];
 assert.deepEqual(
   musicTiles.map((id) => mediaBackendOf(id)?.source),
   [...GENERATIVE_AUDIO_SOURCES],
@@ -101,10 +101,14 @@ for (const id of musicTiles) {
 }
 assert.deepEqual(
   [mediaBackendOf("music:elevenlabs").name, mediaBackendOf("music:sunoapi").name],
-  ["ElevenLabs", "SunoAPI"],
+  ["ElevenLabs Music & SFX", "SunoAPI"],
 );
 const groupOf = (id: string) => SERVICE_GROUPS.find((group: { services: string[] }) => group.services.includes(id))?.id;
-assert.deepEqual(musicTiles.map(groupOf), ["all", "all", "local"], "a compatible server sits with self-hosted ones");
+assert.deepEqual(
+  musicTiles.map(groupOf),
+  ["all", "all", "local", "local"],
+  "a compatible server sits with self-hosted ones",
+);
 // The created Model: music and sound effects on (SunoAPI music waits for its callback URL), the first the default.
 assert.deepEqual(musicRowFields("sunoapi", []), {
   provider: "audio_generation",
