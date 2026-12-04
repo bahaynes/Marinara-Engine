@@ -261,7 +261,7 @@ export function planCatalogAddition(
 /** The column a row of this list is shown under: what the Game Master's sheet block prints it as,
  *  then the name a row pool is keyed by, then the list's first text column. The shared live-state
  *  reader chooses the same column for the same reasons and keeps its own copy of this private. */
-function listNameColumn(definition: RulesetDefinition, list: RulesetList): string | undefined {
+export function listNameColumn(definition: RulesetDefinition, list: RulesetList): string | undefined {
   return (
     definition.gm.sheetSummary.lists.find((entry) => entry.list === list.id)?.nameColumn ??
     list.pools?.nameColumn ??

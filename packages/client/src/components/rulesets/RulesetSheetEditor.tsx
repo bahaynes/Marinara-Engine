@@ -1,7 +1,7 @@
 // Generic editor for a Game Mode ruleset character sheet. Everything it shows comes from the
 // ruleset definition: no ruleset ships client code, and nothing here knows a system by name.
 // Values are clamped to the ruleset's bounds when they are edited, never when they are read.
-import { BookOpen, Plus, Trash2 } from "lucide-react";
+import { BookOpen, ChevronDown, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation as useUiTranslation } from "react-i18next";
@@ -46,6 +46,7 @@ import { rulesetCatalogQuery } from "../../hooks/use-capability-packages";
 import { applyCatalogRefresh, planCatalogRefresh, type CatalogRefreshRow } from "../../lib/ruleset-catalog";
 import { rulesetPoolLevels, rulesetRowSpellcastingText, rulesetSheetAttacks } from "../../lib/ruleset-sheet-view";
 import { rulesetCheckValueText } from "../../lib/ruleset-resolution";
+import { rulesetRowSummary } from "../../lib/ruleset-row-summary";
 import { RulesetTextContext, useRulesetText } from "../../lib/ruleset-text";
 import { useRulesetDefinitionText } from "../../hooks/use-ruleset-text";
 import { DraftNumberInput } from "../ui/DraftNumberInput";
@@ -271,6 +272,15 @@ function SheetEditor({ definition, layerOptions, envelope, onChange, live, items
   // Which catalog's picker is open. A ruleset that ships none, and a listing that carries none
   // (an older Engine, a stubbed response), simply never offers the button.
   const [pickerId, setPickerId] = useState<string | null>(null);
+  // Rows opened on a phone (custom-mods), as "<list>:<index>": below `sm` a row is one line until
+  // opened, so finding the one box to change is not a scroll through every column of every row.
+  const [openRows, setOpenRows] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRow = (key: string) =>
+    setOpenRows((open) => {
+      const next = new Set(open);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   // Which list's Refresh review is open.
   const [refreshListId, setRefreshListId] = useState<string | null>(null);
   const catalogs = useMemo(() => definition.catalogs ?? [], [definition.catalogs]);
@@ -739,7 +749,9 @@ function SheetEditor({ definition, layerOptions, envelope, onChange, live, items
                       <button
                         type="button"
                         disabled={atLimit}
-                        onClick={() =>
+                        onClick={() => {
+                          // A new row opens, to be filled in.
+                          setOpenRows((open) => new Set(open).add(`${list.id}:${rows.length}`));
                           commit({
                             lists: {
                               ...build.lists,
@@ -752,8 +764,8 @@ function SheetEditor({ definition, layerOptions, envelope, onChange, live, items
                                 ),
                               ],
                             },
-                          })
-                        }
+                          });
+                        }}
                         className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2 py-1 text-[0.6875rem] text-[var(--foreground)] hover:bg-[var(--accent)] disabled:opacity-50"
                       >
                         <Plus size={12} aria-hidden="true" />
@@ -780,61 +792,97 @@ function SheetEditor({ definition, layerOptions, envelope, onChange, live, items
                   )}
                   {rows.map((row, index) => {
                     const spellcasting = rulesetRowSpellcastingText(definition, build, list.id, row, evaluated, t);
+                    const rowKey = `${list.id}:${index}`;
+                    const open = openRows.has(rowKey);
+                    const fieldsId = `${hintBaseId}-${list.id}-${index}-fields`;
+                    const summary = rulesetRowSummary(definition, list, row, rt);
                     return (
                       <div
                         key={index}
                         className="flex items-start gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2"
                       >
-                        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5 sm:grid-cols-3">
-                          {list.columns.map((column) => {
-                            // A cell the ruleset keeps follows this character's own numbers, so it is
-                            // shown where it always was and simply does not take edits.
-                            // A worked-out cell (1.210) is the sum of its row's other columns.
-                            const setByRuleset =
-                              (locked?.get(index)?.includes(column.id) ?? false) ||
-                              (column.type === "number" && !!column.sum);
-                            const hintId = setByRuleset ? `${hintBaseId}-${list.id}-${index}-${column.id}` : undefined;
-                            return (
-                              <label
-                                key={column.id}
-                                className={`flex min-w-0 flex-col gap-0.5 ${column.type === "longtext" ? "col-span-full" : ""}`}
-                              >
-                                <span className={labelClass}>{rt(column.label)}</span>
-                                <TypedInput
-                                  spec={column}
-                                  value={row[column.id]}
-                                  onChange={(value) => updateRow(list.id, rows, index, column.id, value)}
-                                  ariaLabel={`${rt(list.label)} ${index + 1}: ${rt(column.label)}`}
-                                  disabled={setByRuleset}
-                                  title={setByRuleset ? t("ui.rulesets.sheet.scaledHint") : undefined}
-                                  describedBy={hintId}
-                                />
-                                {column.type === "number" && column.roll && !setByRuleset && (
-                                  <RollCellButton
-                                    notation={rulesetListRollNotation(definition, build, column, row, evaluated)}
+                        <div className="min-w-0 flex-1">
+                          {/* Phones only: the row as one line, which opens its fields. */}
+                          <button
+                            type="button"
+                            onClick={() => toggleRow(rowKey)}
+                            aria-expanded={open}
+                            aria-controls={fieldsId}
+                            aria-label={t("ui.rulesets.sheet.rowFields", { list: rt(list.label), index: index + 1 })}
+                            className="flex w-full min-w-0 items-center gap-1.5 text-left text-xs text-[var(--foreground)] sm:hidden"
+                          >
+                            <span className="min-w-0 flex-1 truncate">
+                              <span className="font-medium">{summary.name || t("ui.rulesets.sheet.unnamedRow")}</span>
+                              {summary.values.length > 0 && (
+                                <span className="text-[var(--muted-foreground)]"> · {summary.values.join(" · ")}</span>
+                              )}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              aria-hidden="true"
+                              className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+                            />
+                          </button>
+                          <div
+                            id={fieldsId}
+                            className={`${open ? "mt-1.5 grid" : "hidden"} min-w-0 grid-cols-2 gap-1.5 sm:mt-0 sm:grid sm:grid-cols-3`}
+                          >
+                            {list.columns.map((column) => {
+                              // A cell the ruleset keeps follows this character's own numbers, so it is
+                              // shown where it always was and simply does not take edits.
+                              // A worked-out cell (1.210) is the sum of its row's other columns.
+                              const setByRuleset =
+                                (locked?.get(index)?.includes(column.id) ?? false) ||
+                                (column.type === "number" && !!column.sum);
+                              const hintId = setByRuleset
+                                ? `${hintBaseId}-${list.id}-${index}-${column.id}`
+                                : undefined;
+                              return (
+                                <label
+                                  key={column.id}
+                                  className={`flex min-w-0 flex-col gap-0.5 ${column.type === "longtext" ? "col-span-full" : ""}`}
+                                >
+                                  <span className={labelClass}>{rt(column.label)}</span>
+                                  <TypedInput
+                                    spec={column}
+                                    value={row[column.id]}
+                                    onChange={(value) => updateRow(list.id, rows, index, column.id, value)}
                                     ariaLabel={`${rt(list.label)} ${index + 1}: ${rt(column.label)}`}
-                                    onRolled={(total) =>
-                                      writeRolled(list.id, index, column.id, clamp(total, column.min, column.max))
-                                    }
+                                    disabled={setByRuleset}
+                                    title={setByRuleset ? t("ui.rulesets.sheet.scaledHint") : undefined}
+                                    describedBy={hintId}
                                   />
-                                )}
-                                {hintId && (
-                                  <span id={hintId} className="text-[0.625rem] text-[var(--muted-foreground)]">
-                                    {t("ui.rulesets.sheet.scaledHint")}
-                                  </span>
-                                )}
-                              </label>
-                            );
-                          })}
-                          {spellcasting && (
-                            <span className="col-span-full text-xs text-[var(--muted-foreground)]">{spellcasting}</span>
-                          )}
+                                  {column.type === "number" && column.roll && !setByRuleset && (
+                                    <RollCellButton
+                                      notation={rulesetListRollNotation(definition, build, column, row, evaluated)}
+                                      ariaLabel={`${rt(list.label)} ${index + 1}: ${rt(column.label)}`}
+                                      onRolled={(total) =>
+                                        writeRolled(list.id, index, column.id, clamp(total, column.min, column.max))
+                                      }
+                                    />
+                                  )}
+                                  {hintId && (
+                                    <span id={hintId} className="text-[0.625rem] text-[var(--muted-foreground)]">
+                                      {t("ui.rulesets.sheet.scaledHint")}
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                            {spellcasting && (
+                              <span className="col-span-full text-xs text-[var(--muted-foreground)]">
+                                {spellcasting}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <button
                           type="button"
-                          onClick={() =>
-                            commit({ lists: { ...build.lists, [list.id]: rows.filter((_, i) => i !== index) } })
-                          }
+                          onClick={() => {
+                            // The rows after it move up a place, so none stays open by its old number.
+                            setOpenRows((open) => new Set([...open].filter((key) => !key.startsWith(`${list.id}:`))));
+                            commit({ lists: { ...build.lists, [list.id]: rows.filter((_, i) => i !== index) } });
+                          }}
                           aria-label={t("ui.rulesets.sheet.removeRow", { list: rt(list.label), index: index + 1 })}
                           className="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--destructive)]"
                         >
