@@ -12096,6 +12096,9 @@ export const rulesetItemUseSchema = catalogMechanicsObject
     /** What the menu calls it in place of the item's name (Capability API 1.378): "Scatter ball
      *  bearings". Its count left still shows beside it. */
     title: promptSafeText(60).optional(),
+    /** What it does, in the ruleset's words, for the Game Master beside its numbers (custom-mods):
+     *  "regain one expended spell slot of level 3 or lower". The numbers stay the Engine's to run. */
+    text: promptSafeText(300).optional(),
     /** More charges its user may spend on it (Capability API 1.269), up to `max` beyond `charges`:
      *  each adds `amount` and `targets`, and counts as one step of a higher cost (a Staff of Power's
      *  spell cast at a higher level, a Staff of Striking's 1d6 force a charge). */
@@ -12434,6 +12437,10 @@ const catalogItemObjectSchema = z
     /** Met when any one of `userNeeds` is, not all (Capability API 1.691): a scroll on the bard,
      *  cleric and wizard lists, read by any of them. */
     userNeedsAny: z.literal(true).optional(),
+    /** The Game Master reads its summary beside its rules (custom-mods): the summary says what they
+     *  cannot, such as a tattoo's reaction beside the resistance it gives. Without it, an item with
+     *  rules of its own is read from them alone. */
+    showsSummary: z.literal(true).optional(),
     /** What it does while worn: on, and bound where it binds. */
     worn: z.lazy(() => rulesetItemEffectSchema).optional(),
     /** More to its number stats while worn (bound where it binds), each line only while its wearer's

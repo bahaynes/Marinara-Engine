@@ -118932,6 +118932,10 @@
                       "type": "boolean",
                       "const": true
                     },
+                    "showsSummary": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "worn": {
                       "type": "object",
                       "properties": {
@@ -161614,6 +161618,11 @@
                           "minLength": 1,
                           "maxLength": 60
                         },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
                         "chargeStep": {
                           "type": "object",
                           "properties": {
@@ -188526,6 +188535,11 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 60
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
                               },
                               "chargeStep": {
                                 "type": "object",
@@ -215443,6 +215457,11 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 60
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
                               },
                               "chargeStep": {
                                 "type": "object",
