@@ -159,6 +159,10 @@ export interface RulesetItemFacts {
   requires?: RulesetItemRequirementFact[];
   attack?: RulesetItemAttackFact;
   use?: RulesetItemUseFact;
+  /** Its further uses (custom-mods), each named by its menu label. */
+  moreUses?: RulesetItemUseFact[];
+  /** Its summary is read beside its rules (custom-mods). */
+  showsSummary?: true;
   /** Its switch (1.170): what it is called and the budget's label a fight turns it with. */
   toggle?: { label: string; budget: string };
 }
@@ -215,6 +219,9 @@ export function rulesetPutsOnSuccess(definition: RulesetDefinition, applies: Rul
  *  heals or deals, what it adds to hit where it rolls, the save it asks, the conditions it applies,
  *  its temporary points, how far it reaches, and what using it spends of it. */
 export interface RulesetItemUseFact {
+  /** Its menu name and the ruleset's words for what it does (custom-mods). */
+  name?: string;
+  text?: string;
   budget?: string;
   /** How much of that budget one use spends (1.856), set only above one. */
   actions?: number;
@@ -407,6 +414,8 @@ function rulesetItemUseFacts(
   const temporary = amount(use.temporary);
   const puts = rulesetPutsFacts(definition, use.applies);
   return {
+    ...(use.title || use.label ? { name: use.title ?? use.label } : {}),
+    ...(use.text ? { text: use.text } : {}),
     ...(!use.free && use.budget ? { budget: labelOf(definition.combat?.economy.budgets ?? [], use.budget) } : {}),
     ...(!use.free && use.actions !== undefined && use.actions > 1 ? { actions: use.actions } : {}),
     kind: use.kind,
@@ -1115,6 +1124,17 @@ export function rulesetItemFacts(
     ...(requires.length ? { requires } : {}),
     ...(item.attack ? { attack: rulesetItemAttackFacts(definition, item, item.attack) } : {}),
     ...(item.use ? { use: rulesetItemUseFacts(definition, item, item.use) } : {}),
+    // ponytail: a further use's own count (`uses`) is not said, only the item's charges a use spends;
+    // add it to the fact if the Game Master miscounts once-a-dawn powers.
+    ...(item.showsSummary ? { showsSummary: true as const } : {}),
+    ...(item.moreUses?.length
+      ? {
+          moreUses: item.moreUses.map((more) => ({
+            ...rulesetItemUseFacts(definition, item, more.use),
+            name: more.label,
+          })),
+        }
+      : {}),
     ...(item.toggle
       ? {
           toggle: {
@@ -1726,8 +1746,11 @@ export function rulesetItemPromptFacts(facts: RulesetItemFacts, summary?: string
     ...needs,
     facts.attack ? rulesetItemAttackText(facts.attack) : "",
     facts.use ? rulesetItemUseText(facts.use) : "",
+    ...(facts.moreUses ?? []).map(rulesetItemUseText),
     facts.toggle ? `${facts.toggle.label} turned on or off (${facts.toggle.budget})` : "",
-    summary?.trim() && !facts.attack && !facts.use && !facts.toggle && !effects.length && !needs.length
+    // An item that says so (custom-mods) keeps its summary beside its rules, for what they leave out.
+    summary?.trim() &&
+    (facts.showsSummary || (!facts.attack && !facts.use && !facts.toggle && !effects.length && !needs.length))
       ? promptSummary(summary)
       : "",
   ]
@@ -1752,7 +1775,8 @@ function rulesetItemModeText(mode: NonNullable<RulesetItemAttackFact["modes"]>[n
 /** An item's use for the Game Master: what it spends, what it does, and what using it costs of it. */
 export function rulesetItemUseText(use: RulesetItemUseFact): string {
   const spends = use.budget && use.actions ? `${use.actions} × ${use.budget}` : (use.budget ?? "free");
-  return `use (${spends}): ${[
+  return `use (${spends})${use.name ? ` ${use.name}` : ""}: ${[
+    use.text ?? "",
     ...rulesetItemUseDoes(use),
     use.consumes ? "used up" : "",
     use.concentration ? "concentration" : "",
