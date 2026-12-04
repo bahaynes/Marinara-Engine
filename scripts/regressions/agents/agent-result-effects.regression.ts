@@ -1657,9 +1657,9 @@ try {
         assert.equal(lighthouse?.sourceAgentId, "lorebook-keeper");
         assert.deepEqual(lighthouse?.sourceMessageRefs, [{ id: "msg-1", swipeIndex: 2 }]);
         assert.match(entries.find((entry) => entry.name === "Harbor")?.content ?? "", /burned down/);
-        // Only the updated entry lost its embedding with its old content.
-        assert.equal(run.reembedded.length, 1);
-        assert.match(run.reembedded[0]!, /burned down/);
+        // custom-mods: both created and updated entries are embedded.
+        assert.equal(run.reembedded.length, 2);
+        assert.ok(run.reembedded.some((text) => /burned down/.test(text)));
         assert.deepEqual(run.lorebookStatuses, ["applied"]);
       },
     },
