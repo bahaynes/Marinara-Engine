@@ -28,3 +28,38 @@ export function guardInstanceCall(toolName, args, env = process.env) {
 export function dryUnlessApplied(payload) {
   return { ...payload, apply: payload?.apply === true };
 }
+
+const CONNECTION_FIELDS = new Set([
+  "name",
+  "baseUrl",
+  "model",
+  "comfyuiWorkflow",
+  "imagePromptInstructions",
+  "videoPromptInstructions",
+]);
+const ACCOUNT_FIELDS = new Set(["name", "baseUrl"]);
+const ADDRESS_FIELDS = new Set(["baseUrl"]);
+const MASK = "••••";
+
+/** Whether a masked connection or account row holds, borrows or inherits any secret (key, token, header secret). */
+export function holdsSecret(row, account = null) {
+  if (!row) return false;
+  if (row.credentialsFromConnectionId || row.hasApiKey || row.hasManagementToken) return true;
+  if (account && (account.hasApiKey || account.hasManagementToken)) return true;
+  return JSON.stringify(row).includes(MASK);
+}
+
+/**
+ * Why the marinara MCP refuses a connection or account patch, or null when it may go through. Secrets are
+ * never writable here, and an address change on anything holding a secret would send that secret to the new host.
+ */
+export function connectionPatchProblem(kind, patch, row, account = null) {
+  const allowed = kind === "account" ? ACCOUNT_FIELDS : CONNECTION_FIELDS;
+  if (!patch || typeof patch !== "object" || Object.keys(patch).length === 0) return "patch is empty";
+  const refused = Object.keys(patch).filter((field) => !allowed.has(field));
+  if (refused.length) return `not editable here: ${refused.join(", ")} (allowed: ${[...allowed].join(", ")})`;
+  const movesAddress = Object.keys(patch).some((field) => ADDRESS_FIELDS.has(field) && patch[field] !== row?.[field]);
+  if (movesAddress && holdsSecret(row, account))
+    return "this holds a key or secret, and moving its address would send it to the new host; change it in Settings > Connections";
+  return null;
+}
