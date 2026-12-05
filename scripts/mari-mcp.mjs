@@ -12,7 +12,7 @@ import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { dryUnlessApplied, guardInstanceCall } from "./mari-mcp-guard.mjs";
+import { connectionPatchProblem, dryUnlessApplied, guardInstanceCall, holdsSecret } from "./mari-mcp-guard.mjs";
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const DEPLOY_SCRIPT = join(SCRIPTS_DIR, "marinara-deploy.py");
@@ -504,6 +504,23 @@ const TOOLS = [
     },
   },
   {
+    name: "mari_connections",
+    description:
+      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider). Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        instance: INSTANCE_PROP,
+        action: { type: "string", enum: ["list", "get", "accounts", "update", "updateAccount"] },
+        id: { type: "string", description: "Connection id (get, update) or account id (updateAccount)." },
+        patch: { type: "object", description: "Fields to change (update, updateAccount)." },
+        apply: APPLY_PROP,
+        reason: REASON_PROP,
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "mari_packages",
     description:
       "List installed capability packages (id, name, version, kind), install one from the instance's catalog, or uninstall one by id. Install dry-runs by default: it shows the catalog version and artifact hash it would install; with apply=true it installs that exact build (server packages then need a restart: marinara_idle, then marinara_deploy). Uninstall dry-runs by default: it shows the installed entry. With apply=true it deactivates the package, removes it, drops it from every chat's active agents and deletes its agent configs; packages with server or client code need a container restart (marinara_idle, then marinara_deploy) to unload fully.",
@@ -541,6 +558,66 @@ const TOOLS = [
     inputSchema: { type: "object", properties: {} },
   },
 ];
+
+/** mari_connections. The server masks every key in these responses; this adds only a yes/no `hasSecret`. */
+async function connectionsTool(instance, { action, id, patch, apply, reason }) {
+  const list = (path) => requestInContainer(instance, "GET", path).then((rows) => (Array.isArray(rows) ? rows : []));
+  const accounts = new Map((await list("/api/connection-accounts")).map((account) => [account.id, account]));
+  const summary = (row) => ({
+    id: row.id,
+    name: row.name,
+    provider: row.provider,
+    baseUrl: row.baseUrl,
+    model: row.model,
+    accountId: row.accountId ?? null,
+    hasSecret: holdsSecret(row, accounts.get(row.accountId) ?? null),
+  });
+  if (action === "list") return (await list("/api/connections")).map(summary);
+  if (action === "accounts") return [...accounts.values()];
+  if (!id) throw new Error(`${action} needs an id`);
+  if (action === "get") return requestInContainer(instance, "GET", `/api/connections/${encodeURIComponent(id)}`);
+
+  const isAccount = action === "updateAccount";
+  if (!isAccount && action !== "update") throw new Error(`Unknown mari_connections action: ${action}`);
+  const row = isAccount
+    ? accounts.get(id)
+    : await requestInContainer(instance, "GET", `/api/connections/${encodeURIComponent(id)}`);
+  if (!row) throw new Error(`No ${isAccount ? "account" : "connection"} ${id} on ${instance || "marinara"}`);
+  const problem = connectionPatchProblem(
+    isAccount ? "account" : "connection",
+    patch,
+    row,
+    isAccount ? null : (accounts.get(row.accountId) ?? null),
+  );
+  if (problem) throw new Error(`Refused: ${problem}`);
+  const changes = Object.fromEntries(
+    Object.keys(patch).map((field) => [field, { before: row[field], after: patch[field] }]),
+  );
+  // An account's address is copied onto its linked models of the same provider.
+  const alsoMoves =
+    isAccount && "baseUrl" in patch
+      ? (await list("/api/connections"))
+          .filter((conn) => conn.accountId === id && conn.provider === row.provider)
+          .map((conn) => conn.name)
+      : undefined;
+  if (apply !== true) return { mode: "dry-run", id, changes, alsoMoves };
+  const path = `/api/${isAccount ? "connection-accounts" : "connections"}/${encodeURIComponent(id)}`;
+  await requestInContainer(instance, "PATCH", path, patch);
+  const after = isAccount
+    ? (await list("/api/connection-accounts")).find((account) => account.id === id)
+    : await requestInContainer(instance, "GET", path);
+  const mismatched = Object.keys(patch).filter(
+    (field) => JSON.stringify(after?.[field]) !== JSON.stringify(patch[field]),
+  );
+  return {
+    mode: "applied",
+    id,
+    reason: reason ?? null,
+    changes,
+    alsoMoves,
+    readBack: mismatched.length ? { mismatched } : "verified",
+  };
+}
 
 function stripInstance(args) {
   const { instance, ...rest } = args || {};
@@ -692,6 +769,8 @@ async function dispatchTool(name, rawArgs) {
       const result = await requestInContainer(instance, "DELETE", `/api/capability-packages/${encodeURIComponent(id)}`);
       return { mode: "applied", uninstalled: id, reason: rest.reason ?? null, ...result };
     }
+    case "mari_connections":
+      return connectionsTool(instance, rest);
     case "mari_cli": {
       const argv = Array.isArray(rest.argv) ? rest.argv.map(String) : [];
       if (argv.length === 0) throw new Error("argv must be a non-empty array");
