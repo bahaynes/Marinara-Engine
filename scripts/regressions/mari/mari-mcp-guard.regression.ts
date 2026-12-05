@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 // @ts-expect-error plain .mjs script without types
-import { dryUnlessApplied, guardInstanceCall } from "../../mari-mcp-guard.mjs";
+import { connectionPatchProblem, dryUnlessApplied, guardInstanceCall } from "../../mari-mcp-guard.mjs";
 
 // The marinara MCP keeps agents read-only on Erin's instance unless Ben enables writes; a tool description
 // asking nicely did not stop an agent from recreating it.
@@ -39,4 +39,34 @@ assert.equal(
 assert.equal(dryUnlessApplied({ action: "character.create" }).apply, false, "omitted apply previews");
 assert.equal(dryUnlessApplied({ action: "character.create", apply: "true" }).apply, false, "only true applies");
 assert.equal(dryUnlessApplied({ action: "character.create", apply: true }).apply, true, "apply:true saves");
+
+// mari_connections: agents may repoint keyless endpoints, never move a secret to a new host or touch secrets.
+const keyless = { baseUrl: "http://a:8188", apiKeyEncrypted: "", accountId: "acc" };
+const url = { baseUrl: "http://b:7801/ComfyBackendDirect" };
+assert.equal(connectionPatchProblem("connection", url, keyless, { hasApiKey: false }), null, "keyless row moves");
+assert.match(
+  connectionPatchProblem("connection", url, { ...keyless, apiKeyEncrypted: "••••••••" }),
+  /send it to the new host/,
+);
+assert.match(connectionPatchProblem("connection", url, keyless, { hasApiKey: true }), /new host/, "account key");
+assert.match(
+  connectionPatchProblem("connection", url, { ...keyless, credentialsFromConnectionId: "x" }),
+  /new host/,
+  "borrowed key",
+);
+assert.match(
+  connectionPatchProblem("connection", url, { ...keyless, defaultParameters: { headers: { A: "••••••••" } } }),
+  /new host/,
+  "header secret",
+);
+assert.equal(
+  connectionPatchProblem("connection", { name: "x" }, { ...keyless, apiKeyEncrypted: "••••••••" }),
+  null,
+  "renaming a keyed row is fine",
+);
+assert.match(connectionPatchProblem("connection", { apiKey: "k" }, keyless), /not editable here: apiKey/);
+assert.match(connectionPatchProblem("account", { model: "m" }, keyless), /not editable here: model/);
+assert.equal(connectionPatchProblem("account", url, { baseUrl: "http://a:8188", hasApiKey: false }), null);
+assert.match(connectionPatchProblem("account", url, { baseUrl: "http://a", hasApiKey: true }), /new host/);
+
 process.stdout.write("Marinara MCP guard regression passed.\n");
