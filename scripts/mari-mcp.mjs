@@ -506,13 +506,40 @@ const TOOLS = [
   {
     name: "mari_connections",
     description:
-      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider). Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
+      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), models (a connection's model catalog ids), folders, update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider), pin (set the starred shortlist shown at the top of the model picker), createFolder, renameFolder, moveToFolder. Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
     inputSchema: {
       type: "object",
       properties: {
         instance: INSTANCE_PROP,
-        action: { type: "string", enum: ["list", "get", "accounts", "update", "updateAccount"] },
-        id: { type: "string", description: "Connection id (get, update) or account id (updateAccount)." },
+        action: {
+          type: "string",
+          enum: [
+            "list",
+            "get",
+            "accounts",
+            "models",
+            "folders",
+            "update",
+            "updateAccount",
+            "pin",
+            "createFolder",
+            "renameFolder",
+            "moveToFolder",
+          ],
+        },
+        id: {
+          type: "string",
+          description:
+            "Connection id (get, models, update, pin, moveToFolder), account id (updateAccount) or folder id (renameFolder).",
+        },
+        models: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "pin: the exact shortlist of model ids to star in this connection's picker; others are unstarred.",
+        },
+        folderId: { type: ["string", "null"], description: "moveToFolder: target folder id, or null for no folder." },
+        name: { type: "string", description: "createFolder / renameFolder: the folder name." },
         patch: { type: "object", description: "Fields to change (update, updateAccount)." },
         apply: APPLY_PROP,
         reason: REASON_PROP,
@@ -560,7 +587,7 @@ const TOOLS = [
 ];
 
 /** mari_connections. The server masks every key in these responses; this adds only a yes/no `hasSecret`. */
-async function connectionsTool(instance, { action, id, patch, apply, reason }) {
+async function connectionsTool(instance, { action, id, patch, apply, reason, models, folderId, name }) {
   const list = (path) => requestInContainer(instance, "GET", path).then((rows) => (Array.isArray(rows) ? rows : []));
   const accounts = new Map((await list("/api/connection-accounts")).map((account) => [account.id, account]));
   const summary = (row) => ({
@@ -574,8 +601,51 @@ async function connectionsTool(instance, { action, id, patch, apply, reason }) {
   });
   if (action === "list") return (await list("/api/connections")).map(summary);
   if (action === "accounts") return [...accounts.values()];
+  if (action === "folders") return list("/api/connection-folders");
+  const preview = (plan) => (apply === true ? null : { mode: "dry-run", ...plan });
+  if (action === "createFolder") {
+    if (!name) throw new Error("createFolder needs a name");
+    return preview({ create: name }) ?? requestInContainer(instance, "POST", "/api/connection-folders", { name });
+  }
   if (!id) throw new Error(`${action} needs an id`);
-  if (action === "get") return requestInContainer(instance, "GET", `/api/connections/${encodeURIComponent(id)}`);
+  const connPath = `/api/connections/${encodeURIComponent(id)}`;
+  if (action === "get") return requestInContainer(instance, "GET", connPath);
+  if (action === "models") {
+    const catalog = await requestInContainer(instance, "GET", `${connPath}/models`);
+    const rows = Array.isArray(catalog) ? catalog : (catalog?.models ?? catalog?.data ?? []);
+    return rows.map((row) => (typeof row === "string" ? row : row.id));
+  }
+  if (action === "renameFolder") {
+    if (!name) throw new Error("renameFolder needs a name");
+    return (
+      preview({ folder: id, rename: name }) ??
+      requestInContainer(instance, "PATCH", `/api/connection-folders/${encodeURIComponent(id)}`, { name })
+    );
+  }
+  if (action === "moveToFolder") {
+    if (folderId === undefined) throw new Error("moveToFolder needs folderId (or null)");
+    return (
+      preview({ connection: id, folderId }) ??
+      requestInContainer(instance, "POST", "/api/connection-folders/move-connection", { connectionId: id, folderId })
+    );
+  }
+  if (action === "pin") {
+    if (!Array.isArray(models)) throw new Error("pin needs models: the full shortlist");
+    const current = await requestInContainer(instance, "GET", connPath);
+    const pinned =
+      typeof current.pinnedModels === "string" ? JSON.parse(current.pinnedModels) : (current.pinnedModels ?? []);
+    const plan = {
+      connection: id,
+      star: models.filter((m) => !pinned.includes(m)),
+      unstar: pinned.filter((m) => !models.includes(m)),
+    };
+    if (apply !== true) return { mode: "dry-run", ...plan };
+    for (const model of plan.star)
+      await requestInContainer(instance, "POST", `${connPath}/pinned-models`, { model, pinned: true });
+    for (const model of plan.unstar)
+      await requestInContainer(instance, "POST", `${connPath}/pinned-models`, { model, pinned: false });
+    return { mode: "applied", ...plan };
+  }
 
   const isAccount = action === "updateAccount";
   if (!isAccount && action !== "update") throw new Error(`Unknown mari_connections action: ${action}`);
