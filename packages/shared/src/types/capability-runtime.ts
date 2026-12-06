@@ -894,6 +894,17 @@ export interface CapabilitySpriteHost {
   read(ownerId: string, handle: string): Promise<{ base64: string; mimeType: string; transparent: boolean } | null>;
 }
 
+/**
+ * Fork-only (custom-mods). Whether names are free for a chat's story. `taken` never says which story owns the name:
+ * `other-story` is another story on this instance, `lore-elsewhere` is a lorebook this chat does not load.
+ */
+export interface CapabilityNameRegistryHost {
+  check(
+    chatId: string,
+    names: readonly string[],
+  ): Promise<Array<{ name: string; verdict: "ok" | "taken"; reason?: "other-story" | "lore-elsewhere" }>>;
+}
+
 /** Capability API 1.839. One authored wardrobe item, without storage paths. */
 export interface CapabilityWardrobeItem {
   id: string;
@@ -990,6 +1001,8 @@ export interface CapabilityRuntimeHost {
   sprites?: CapabilitySpriteHost;
   /** Capability API 1.839. Authored wardrobes and each chat's active outfit and form. */
   wardrobe?: CapabilityWardrobeHost;
+  /** Fork-only (custom-mods), feature-detect it. Name registry verdicts; needs `chat-read`. */
+  names?: CapabilityNameRegistryHost;
   /** Capability API 1.341. */
   services?: CapabilityServiceLookupHost;
   /** Capability API 1.341. */

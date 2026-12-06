@@ -75,6 +75,7 @@ import { registerCapabilityTool, type CapabilityToolRegistration } from "./capab
 import { registerCapabilitySceneOrigin } from "./capability-scene-origin.service.js";
 import { createCapabilitySpriteHost } from "./capability-sprites.service.js";
 import { createCapabilityWardrobeHost } from "./capability-wardrobe.service.js";
+import { checkNames } from "../name-registry/name-registry.js";
 import { failInjectFastDuring } from "../../lib/fastify-inject-gate.js";
 
 /**
@@ -187,6 +188,13 @@ async function createCapabilityRuntimeHost(
     resources: createCapabilityResourceHost(app.db, permissions),
     sprites: createCapabilitySpriteHost(app.db),
     wardrobe: createCapabilityWardrobeHost(app.db, permissions),
+    ...(permissions.includes("chat-read")
+      ? {
+          names: Object.freeze({
+            check: (chatId: string, names: readonly string[]) => checkNames(app.db, chatId, names),
+          }),
+        }
+      : {}),
     services: Object.freeze({
       // Agent runtime hooks, Mari actions and services registered with `hostOnly` are read only by the Engine
       // itself, so a package can't call another package's hooks through this lookup.
