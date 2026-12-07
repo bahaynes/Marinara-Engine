@@ -69,4 +69,39 @@ assert.match(connectionPatchProblem("account", { model: "m" }, keyless), /not ed
 assert.equal(connectionPatchProblem("account", url, { baseUrl: "http://a:8188", hasApiKey: false }), null);
 assert.match(connectionPatchProblem("account", url, { baseUrl: "http://a", hasApiKey: true }), /new host/);
 
+// Embedding settings: repointing which connection a row embeds with sends no key anywhere new (the lender embeds
+// with its own key at its own address), but a keyed row's separate embedding address is an address move.
+const keyed = { baseUrl: "https://openrouter.ai/api/v1", apiKeyEncrypted: "••••••••", embeddingConnectionId: "local" };
+assert.equal(connectionPatchProblem("connection", { embeddingConnectionId: "or" }, keyed), null, "repoint lender");
+assert.equal(
+  connectionPatchProblem(
+    "connection",
+    { embeddingConnectionId: null, embeddingModel: "openai/text-embedding-3-large" },
+    keyed,
+  ),
+  null,
+  "a keyed row embeds with its own key at its own address",
+);
+assert.match(
+  connectionPatchProblem("connection", { embeddingBaseUrl: "http://evil:1/v1" }, keyed),
+  /new host/,
+  "a keyed row's embedding address cannot move",
+);
+assert.match(
+  connectionPatchProblem(
+    "connection",
+    { embeddingConnectionId: null },
+    { ...keyed, embeddingBaseUrl: "http://other:9/v1" },
+  ),
+  /separate embedding address/,
+  "dropping the lender would start sending the key to a stored embedding address",
+);
+assert.equal(
+  connectionPatchProblem("connection", { embeddingBaseUrl: "http://llama-embed:8083/v1" }, keyless, {
+    hasApiKey: false,
+  }),
+  null,
+  "a keyless row's embedding address may move",
+);
+
 process.stdout.write("Marinara MCP guard regression passed.\n");
