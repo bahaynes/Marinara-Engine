@@ -36,9 +36,12 @@ const CONNECTION_FIELDS = new Set([
   "comfyuiWorkflow",
   "imagePromptInstructions",
   "videoPromptInstructions",
+  "embeddingModel",
+  "embeddingBaseUrl",
+  "embeddingConnectionId",
 ]);
 const ACCOUNT_FIELDS = new Set(["name", "baseUrl"]);
-const ADDRESS_FIELDS = new Set(["baseUrl"]);
+const ADDRESS_FIELDS = new Set(["baseUrl", "embeddingBaseUrl"]);
 const MASK = "••••";
 
 /** Whether a masked connection or account row holds, borrows or inherits any secret (key, token, header secret). */
@@ -61,5 +64,20 @@ export function connectionPatchProblem(kind, patch, row, account = null) {
   const movesAddress = Object.keys(patch).some((field) => ADDRESS_FIELDS.has(field) && patch[field] !== row?.[field]);
   if (movesAddress && holdsSecret(row, account))
     return "this holds a key or secret, and moving its address would send it to the new host; change it in Settings > Connections";
+  // Embedding with its own key (no borrowed embedding connection) sends that key to its embedding address. When
+  // that address is set and differs from the row's own, starting to do so is a move too.
+  const ownEmbeddingUrl = "embeddingBaseUrl" in patch ? patch.embeddingBaseUrl : row?.embeddingBaseUrl;
+  const usesOwnKeyAfter = !("embeddingConnectionId" in patch
+    ? patch.embeddingConnectionId
+    : row?.embeddingConnectionId);
+  const usedOwnKeyBefore = !row?.embeddingConnectionId;
+  if (
+    usesOwnKeyAfter &&
+    !usedOwnKeyBefore &&
+    ownEmbeddingUrl &&
+    ownEmbeddingUrl !== row?.baseUrl &&
+    holdsSecret(row, account)
+  )
+    return "this holds a key, and embedding with it would send the key to its separate embedding address; change it in Settings > Connections";
   return null;
 }
