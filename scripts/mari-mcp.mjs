@@ -506,7 +506,7 @@ const TOOLS = [
   {
     name: "mari_connections",
     description:
-      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), models (a connection's model catalog ids), folders, update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions, embeddingModel, embeddingBaseUrl, embeddingConnectionId: the connection whose key, address and embedding model this one embeds with, or null to embed with its own), embeddingDefault (no id: read the app-wide default embedding connection; id: set it, which re-indexes Long-term memory), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider), pin (set the starred shortlist shown at the top of the model picker), createFolder, renameFolder, moveToFolder. Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
+      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), models (a connection's model catalog ids), folders, update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions, embeddingModel, embeddingBaseUrl, embeddingConnectionId: the connection whose key, address and embedding model this one embeds with, or null to embed with its own), embeddingDefault (no id: read the app-wide default embedding connection; id: set it, which re-indexes Long-term memory), testEmbedding (embed one fixed test sentence through a connection's embedding setup; reports success, dimensions, latency, model and endpoint), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider), pin (set the starred shortlist shown at the top of the model picker), createFolder, renameFolder, moveToFolder. Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
     inputSchema: {
       type: "object",
       properties: {
@@ -522,6 +522,7 @@ const TOOLS = [
             "update",
             "updateAccount",
             "embeddingDefault",
+            "testEmbedding",
             "pin",
             "createFolder",
             "renameFolder",
@@ -623,6 +624,7 @@ async function connectionsTool(instance, { action, id, patch, apply, reason, mod
   if (!id) throw new Error(`${action} needs an id`);
   const connPath = `/api/connections/${encodeURIComponent(id)}`;
   if (action === "get") return requestInContainer(instance, "GET", connPath);
+  if (action === "testEmbedding") return requestInContainer(instance, "POST", `${connPath}/test-embedding`);
   if (action === "models") {
     const catalog = await requestInContainer(instance, "GET", `${connPath}/models`);
     const rows = Array.isArray(catalog) ? catalog : (catalog?.models ?? catalog?.data ?? []);
