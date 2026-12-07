@@ -506,7 +506,7 @@ const TOOLS = [
   {
     name: "mari_connections",
     description:
-      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), models (a connection's model catalog ids), folders, update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider), pin (set the starred shortlist shown at the top of the model picker), createFolder, renameFolder, moveToFolder. Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
+      "Read and edit API connections and connection accounts without ever seeing keys (the server masks them; this tool reports only whether a key exists). Actions: list (summary of every connection), get (one connection, masked), accounts (masked account list with linked-model counts), models (a connection's model catalog ids), folders, update (a connection: name, baseUrl, model, comfyuiWorkflow, imagePromptInstructions, videoPromptInstructions, embeddingModel, embeddingBaseUrl, embeddingConnectionId: the connection whose key, address and embedding model this one embeds with, or null to embed with its own), embeddingDefault (no id: read the app-wide default embedding connection; id: set it, which re-indexes Long-term memory), updateAccount (an account: name, baseUrl; an account's address is copied to its linked models of the same provider), pin (set the starred shortlist shown at the top of the model picker), createFolder, renameFolder, moveToFolder. Address changes are refused on anything that holds or borrows a key, a management token or a header secret, since moving it would send that secret to the new host: change those in Settings > Connections. Dry-runs by default.",
     inputSchema: {
       type: "object",
       properties: {
@@ -521,6 +521,7 @@ const TOOLS = [
             "folders",
             "update",
             "updateAccount",
+            "embeddingDefault",
             "pin",
             "createFolder",
             "renameFolder",
@@ -602,6 +603,18 @@ async function connectionsTool(instance, { action, id, patch, apply, reason, mod
   if (action === "list") return (await list("/api/connections")).map(summary);
   if (action === "accounts") return [...accounts.values()];
   if (action === "folders") return list("/api/connection-folders");
+  if (action === "embeddingDefault") {
+    const settingPath = "/api/app-settings/default-embedding-connection";
+    const current = await requestInContainer(instance, "GET", settingPath);
+    if (!id) return current;
+    const target = (await list("/api/connections")).find((conn) => conn.id === id);
+    if (!target) throw new Error(`No connection ${id} on ${instance || "marinara"}`);
+    const plan = { before: current?.connectionId ?? null, after: id, name: target.name };
+    if (apply !== true) return { mode: "dry-run", ...plan };
+    // The server checks the connection has an embedding source and re-indexes Long-term memory.
+    const saved = await requestInContainer(instance, "PUT", settingPath, { connectionId: id });
+    return { mode: "applied", reason: reason ?? null, ...plan, saved };
+  }
   const preview = (plan) => (apply === true ? null : { mode: "dry-run", ...plan });
   if (action === "createFolder") {
     if (!name) throw new Error("createFolder needs a name");
@@ -660,6 +673,15 @@ async function connectionsTool(instance, { action, id, patch, apply, reason, mod
     isAccount ? null : (accounts.get(row.accountId) ?? null),
   );
   if (problem) throw new Error(`Refused: ${problem}`);
+  if (!isAccount && patch.embeddingConnectionId) {
+    if (patch.embeddingConnectionId === id) throw new Error("Refused: a connection cannot borrow its own embeddings");
+    const lender = await requestInContainer(
+      instance,
+      "GET",
+      `/api/connections/${encodeURIComponent(patch.embeddingConnectionId)}`,
+    ).catch(() => null);
+    if (!lender?.id) throw new Error(`Refused: no connection ${patch.embeddingConnectionId} to embed with`);
+  }
   const changes = Object.fromEntries(
     Object.keys(patch).map((field) => [field, { before: row[field], after: patch[field] }]),
   );
