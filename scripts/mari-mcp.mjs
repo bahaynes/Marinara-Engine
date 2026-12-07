@@ -53,7 +53,7 @@ async function postInContainer(instanceName, path, body) {
 }
 
 /** Any method; `body` undefined sends no body (GET, DELETE). */
-async function requestInContainer(instanceName, method, path, body) {
+async function requestInContainer(instanceName, method, path, body, timeoutMs) {
   const container = instanceName === "marinara-wife" ? "marinara-wife" : "marinara";
   const { code, stdout, stderr } = await run(
     "docker",
@@ -69,7 +69,7 @@ async function requestInContainer(instanceName, method, path, body) {
       "-e",
       REQUEST_JS,
     ],
-    { input: JSON.stringify({ method, path, body }) },
+    { input: JSON.stringify({ method, path, body }), timeoutMs },
   );
   if (code !== 0) throw new Error(`docker exec ${container} failed: ${(stderr || stdout).trim().slice(-500)}`);
   const { status, text } = JSON.parse(stdout);
@@ -550,6 +550,26 @@ const TOOLS = [
     },
   },
   {
+    name: "mari_embeddings",
+    description:
+      "Re-embed stored vectors after the embedding source changes (Long-term memory chunks, Advanced memory records and lorebook entries do not all catch up on their own). action=status counts rows per embedding space; action=rebuild re-embeds, per chat and lorebook, only what was embedded before: chats that already have memory chunks (POST /api/chats/:id/memories/refresh), chats that already have Advanced memory records (POST /api/chats/:id/advanced-memory/reindex, waits for it) and lorebooks whose entries already had vectors (POST /api/lorebooks/:id/vectorize with the default embedding connection). These calls only embed saved text; none summarises or runs a chat model. Chats generating right now are skipped. Dry-runs by default with an estimated token count.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        instance: INSTANCE_PROP,
+        action: { type: "string", enum: ["status", "rebuild"] },
+        only: {
+          type: "string",
+          enum: ["memories", "advancedMemory", "lorebooks"],
+          description: "rebuild: limit to one store.",
+        },
+        apply: APPLY_PROP,
+        reason: REASON_PROP,
+      },
+      required: ["action"],
+    },
+  },
+  {
     name: "mari_packages",
     description:
       "List installed capability packages (id, name, version, kind), install one from the instance's catalog, or uninstall one by id. Install dry-runs by default: it shows the catalog version and artifact hash it would install; with apply=true it installs that exact build (server packages then need a restart: marinara_idle, then marinara_deploy). Uninstall dry-runs by default: it shows the installed entry. With apply=true it deactivates the package, removes it, drops it from every chat's active agents and deletes its agent configs; packages with server or client code need a container restart (marinara_idle, then marinara_deploy) to unload fully.",
@@ -713,6 +733,131 @@ async function connectionsTool(instance, { action, id, patch, apply, reason, mod
   };
 }
 
+/** mari_embeddings: which stored vectors exist, and re-embedding them through the server's own rebuild routes. */
+async function embeddingsTool(instance, { action, only, apply, reason }) {
+  const select = async (table, where) => {
+    const res = await callCommand(instance, [
+      "db",
+      "select",
+      table,
+      ...(where ? ["--where", where] : []),
+      "--limit",
+      "1000000",
+    ]);
+    return Array.isArray(res?.output) ? res.output : [];
+  };
+  const tokens = (rows) => Math.round(rows.reduce((n, row) => n + String(row.content ?? "").length, 0) / 4);
+  const want = (store) => !only || only === store;
+  const chunks = want("memories") ? await select("memory_chunks", "!row.sourceChatId") : [];
+  const records = want("advancedMemory") ? await select("advanced_memory_records") : [];
+  const entries = want("lorebooks") ? await select("lorebook_entries", "row.embeddingSpaceId") : [];
+  const spaces = (rows) =>
+    rows.reduce((acc, row) => {
+      const key = String(row.embeddingSpaceId ?? "none").slice(0, 40);
+      acc[key] = (acc[key] ?? 0) + 1;
+      return acc;
+    }, {});
+  const byKey = (rows, key) => [...new Set(rows.map((row) => row[key]).filter(Boolean))];
+  const plan = {
+    memories: {
+      chats: byKey(chunks, "chatId").length,
+      rows: chunks.length,
+      estTokens: tokens(chunks),
+      spaces: spaces(chunks),
+    },
+    advancedMemory: {
+      chats: byKey(records, "chatId").length,
+      rows: records.length,
+      estTokens: tokens(records),
+      spaces: spaces(records),
+    },
+    lorebooks: {
+      lorebooks: byKey(entries, "lorebookId").length,
+      rows: entries.length,
+      estTokens: tokens(entries),
+      spaces: spaces(entries),
+    },
+  };
+  if (action === "status") return plan;
+  if (action !== "rebuild") throw new Error(`Unknown mari_embeddings action: ${action}`);
+  const { connectionId } = await requestInContainer(instance, "GET", "/api/app-settings/default-embedding-connection");
+  if (want("lorebooks") && entries.length && !connectionId)
+    throw new Error("No default embedding connection to vectorize lorebooks with");
+  if (apply !== true) return { mode: "dry-run", embeddingConnectionId: connectionId ?? null, ...plan };
+
+  const busy = async (chatId) => {
+    const status = await requestInContainer(
+      instance,
+      "GET",
+      `/api/generate/status/${encodeURIComponent(chatId)}`,
+    ).catch(() => null);
+    return status?.active === true;
+  };
+  const results = { memories: [], advancedMemory: [], lorebooks: [], skippedBusy: [] };
+  const attempt = async (list, label, call) => {
+    try {
+      list.push({ id: label, ok: true, result: await call() });
+    } catch (error) {
+      list.push({ id: label, ok: false, error: String(error?.message ?? error).slice(0, 300) });
+    }
+  };
+  for (const chatId of byKey(chunks, "chatId")) {
+    if (await busy(chatId)) {
+      results.skippedBusy.push(chatId);
+      continue;
+    }
+    await attempt(results.memories, chatId, () =>
+      requestInContainer(instance, "POST", `/api/chats/${encodeURIComponent(chatId)}/memories/refresh`, {}, 900_000),
+    );
+  }
+  for (const chatId of byKey(records, "chatId")) {
+    if (await busy(chatId)) {
+      results.skippedBusy.push(chatId);
+      continue;
+    }
+    await attempt(results.advancedMemory, chatId, async () => {
+      const path = `/api/chats/${encodeURIComponent(chatId)}/advanced-memory`;
+      await requestInContainer(instance, "POST", `${path}/reindex`, {});
+      // The route answers once the reindex starts; wait for it so chats run one at a time.
+      for (let i = 0; i < 600; i++) {
+        const state = await requestInContainer(instance, "GET", path);
+        const status = state?.job?.status;
+        if (status !== "running" && status !== "queued") return { status, error: state?.job?.error ?? null };
+        await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
+      }
+      return { status: "still running after 20 min" };
+    });
+  }
+  for (const lorebookId of byKey(entries, "lorebookId")) {
+    await attempt(results.lorebooks, lorebookId, () =>
+      requestInContainer(
+        instance,
+        "POST",
+        `/api/lorebooks/${encodeURIComponent(lorebookId)}/vectorize`,
+        { connectionId, onlyMissing: false },
+        900_000,
+      ),
+    );
+  }
+  // A lorebook with vectors switched off answers 409; its old vectors are unused leftovers, not a failure.
+  const vectorsOff = (row) => !row.ok && /\(409\).*Enable Lorebook vectors/.test(row.error);
+  const failed = (list) => list.filter((row) => !row.ok && !vectorsOff(row));
+  return {
+    mode: "applied",
+    reason: reason ?? null,
+    estimate: plan,
+    done: {
+      memories: results.memories.length - failed(results.memories).length,
+      advancedMemory: results.advancedMemory.length - failed(results.advancedMemory).length,
+      lorebooks: results.lorebooks.length - failed(results.lorebooks).length,
+    },
+    failed: [...failed(results.memories), ...failed(results.advancedMemory), ...failed(results.lorebooks)],
+    skippedBusy: results.skippedBusy,
+    skippedVectorsOff: results.lorebooks.filter(vectorsOff).map((row) => row.id),
+    advancedMemoryEnded: results.advancedMemory.map((row) => row.result?.status ?? null),
+  };
+}
+
 function stripInstance(args) {
   const { instance, ...rest } = args || {};
   return { instance, rest };
@@ -865,6 +1010,8 @@ async function dispatchTool(name, rawArgs) {
     }
     case "mari_connections":
       return connectionsTool(instance, rest);
+    case "mari_embeddings":
+      return embeddingsTool(instance, rest);
     case "mari_cli": {
       const argv = Array.isArray(rest.argv) ? rest.argv.map(String) : [];
       if (argv.length === 0) throw new Error("argv must be a non-empty array");
