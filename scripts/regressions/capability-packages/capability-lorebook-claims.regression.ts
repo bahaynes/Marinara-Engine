@@ -208,7 +208,7 @@ try {
   );
 
   const request = { chatId: "chat-1", chatMeta: {}, mode: "roleplay", wrapFormat: "xml" as const };
-  const systemPrompt = () => [{ role: "system" as const, content: "System." }];
+  const systemPrompt = (): Parameters<typeof injectCapabilityContexts>[0] => [{ role: "system", content: "System." }];
   const rescannedIds: string[][] = [];
   // A fresh fallback per turn (each tracks its own budget), counting what it re-scans.
   const fallbackFor = (
@@ -229,7 +229,7 @@ try {
     rescannedIds.length = 0;
     const messages = systemPrompt();
     const result = await injectCapabilityContexts(messages, request, db, new Map(), { claimedLorebooks: fallback });
-    return { text: messages[0]!.content, result };
+    return { messages, text: messages.map((message) => message.content).join("\n\n"), result };
   };
 
   const releaseBroken = registerCapabilityPromptContext("lorebook-manager", () => {
@@ -238,6 +238,8 @@ try {
   const broken = await turn();
   assert.deepEqual(rescannedIds, [[managed.id]]);
   assert.match(broken.text, /Unseelie Court lore./, "the failed package's lore is put back");
+  assert.equal(broken.messages[0]?.content, "System.", "the cached system prompt stays stable");
+  assert.equal(broken.messages[1]?.contextKind, "injection", "restored lore uses the package context placement");
   assert.deepEqual(
     broken.result.restoredLorebookScans.flatMap((scan) => scan.activatedEntryIds).sort(),
     [court.id, hall.id].sort(),
@@ -391,11 +393,9 @@ try {
   assert.ok((await scopeLorebookScanResultToCharacter(db, castTurn, "char-a")).activatedEntryIds.includes(secret.id));
   const castForB = await scopeLorebookScanResultToCharacter(db, castTurn, "char-b");
   assert.ok(!castForB.activatedEntryIds.includes(secret.id));
-  const bText = scopeLorebookPromptMessagesForCharacter(
-    [{ role: "system", content: cast.text }],
-    castTurn,
-    castForB,
-  )[0]!.content;
+  const bText = scopeLorebookPromptMessagesForCharacter(cast.messages, castTurn, castForB)
+    .map((message) => message.content)
+    .join("\n\n");
   assert.doesNotMatch(bText, /Seelie Secret lore/, "B's turn drops the A-only entry");
   assert.match(bText, /Unseelie Court lore./, "and keeps the rest of the restored lore");
 
@@ -1242,7 +1242,10 @@ try {
     },
   );
   assert.deepEqual(deliveredRescans, [], "a delivering claimant needs no fallback");
-  assert.doesNotMatch(deliveredMessages[0]!.content, /Unseelie Court lore|Rain lore/);
+  assert.doesNotMatch(
+    deliveredMessages.map((message) => message.content).join("\n\n"),
+    /Unseelie Court lore|Rain lore/,
+  );
   releaseDelivering();
   // Its contributor fails: the fallback restores the shared book once, and B's own book.
   const releaseLegacyContext = registerCapabilityPromptContext("legacy-b", () => {
@@ -1271,8 +1274,15 @@ try {
     },
   );
   assert.deepEqual(legacyRescans, [[managed.id], [plain.id]], "each book is restored once, the shared one first");
-  assert.match(legacyMessages[0]!.content, /Rain lore./);
-  assert.equal(legacyMessages[0]!.content.match(/Unseelie Court lore/g)?.length, 1, "the shared book is added once");
+  assert.match(legacyMessages.map((message) => message.content).join("\n\n"), /Rain lore./);
+  assert.equal(
+    legacyMessages
+      .map((message) => message.content)
+      .join("\n\n")
+      .match(/Unseelie Court lore/g)?.length,
+    1,
+    "the shared book is added once",
+  );
   assert.equal(
     withRestoredLorebookEntries(legacyScan, legacyTurn.restoredLorebookScans)?.providerCoveredLorebookIds,
     undefined,
@@ -1368,7 +1378,11 @@ try {
     new Map(),
     { claimedLorebooks: budgetFallback },
   );
-  assert.match(budgetMessages[0]!.content, /Rain lore./, "the failed contributor's book is restored");
+  assert.match(
+    budgetMessages.map((message) => message.content).join("\n\n"),
+    /Rain lore./,
+    "the failed contributor's book is restored",
+  );
   releaseProvider();
   releaseBudgetContext();
   releaseBudgetClaim();
