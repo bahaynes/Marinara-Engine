@@ -232,10 +232,7 @@ try {
   }
   for (const id of [bob.id, narrator.id])
     assert((await preview(id)).includes("SNEAK_SECRET"), "recipient and narrator");
-  assert(
-    impersonated.includes("SNEAK_SECRET"),
-    "the user's persona, as sender, keeps it while impersonating",
-  );
+  assert(impersonated.includes("SNEAK_SECRET"), "the user's persona, as sender, keeps it while impersonating");
   assert.equal(impersonated.split("</last_message>").length, 1, "impersonation leaves the last reply unmarked");
   // A note the user shares on it with someone still reaches them.
   await chats.updateMessageExtra(sneak.json().id, { privateNote: "NOTE_FOR_ALICE", privateNoteRecipientId: alice.id });
