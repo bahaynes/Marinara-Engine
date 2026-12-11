@@ -78,9 +78,12 @@ def bundle(chat_id, last):
     files["cards.md"] = "\n".join(cards)
 
     if chat.get("personaId"):
-        p = mari("db", "get", "personas", chat["personaId"])
-        files["persona.md"] = block(f"{p.get('name')} [personas {chat['personaId']}]", [
-            (k, p.get(k)) for k in ("description", "personality", "backstory", "appearance", "aboutMe")])
+        # Personas left the db "personas" table; `mari personas get` returns a card-shaped {data: {...}}.
+        p = mari("personas", "get", chat["personaId"])
+        pd = p.get("data") or p
+        pext = pd.get("extensions") or {}
+        files["persona.md"] = block(f"{pd.get('name')} [personas {chat['personaId']}]", [
+            (k, pd.get(k) or pext.get(k)) for k in ("description", "personality", "scenario", "backstory", "appearance", "aboutMe")])
 
     # Lorebooks the chat can see: chat-activated, chat-scoped, global, and character/persona-linked.
     active = set(meta.get("activeLorebookIds") or [])
