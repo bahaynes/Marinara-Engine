@@ -6,6 +6,10 @@ Fork-only file. `AGENTS.md` is upstream's agent guide, kept byte-identical to up
 
 Read `CUSTOM_MODS.md` § 2.D (impersonated turns, Engine-owned logic, prompt prefix order) before changing generation, cache, state, tracker or prompt code.
 
+## Decision log
+
+Ben's decisions live in `../marinara-agents/plan/decisions.md` (append-only, with supersede links). Grep it for the topic before proposing or building; if a proposal reverses an active entry, name it and ask. Append an entry when Ben decides something.
+
 ## Custom-Mods Fork Guidelines (Local Fork & Rebase Discipline)
 
 - **Fork Context**: This repository is the `custom-mods` fork (`bahaynes/Marinara-Engine`), maintained locally for our own use on top of upstream (`Pasta-Devs/Marinara-Engine`). See `CUSTOM_MODS.md` and the `custom-mods` skill (`.claude/skills/custom-mods/SKILL.md`) for full guidance.
