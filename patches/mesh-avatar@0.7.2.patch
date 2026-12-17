@@ -1,8 +1,308 @@
 diff --git a/dist/index.js b/dist/index.js
-index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..4fd6c5ab4f988fdeeaccd8d04c694af125caf515 100644
+index cbf944c..a6e607a 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -614,7 +614,7 @@ function tr(e) {
+@@ -1,3 +1,299 @@
++// mesh-avatar head25d (ported by mesh-avatar-studio homeserver/marinara/port-head25d.py)
++const MA_H25D = (() => {
++// Optional 2.5D head (built/head25d/): the head's parts as flat meshes whose vertices carry a depth measured from
++// drawings of the head turning, so the head turns and nods like a small 3D model while every part keeps one crisp
++// drawing. Without head25d data nothing here runs and the avatar renders exactly as before.
++//
++// head25d.json (version 1):
++//   axis      x of the turn axis, source px
++//   keys      yaw (degrees) of each drawn angle the corrections were measured at, ascending
++//   pivotY    y of the nod axis, source px (under the chin)
++//   yawMax    optional: yaw in degrees at angleX = ±30 (default: the largest key, at most 50)
++//   pitchMax  optional: pitch in degrees at angleY = ±30 (default 18)
++//   parts[]   name, image (file in head25d/), rect [x, y, w, h] where the image sits at rest (source px),
++//             u/v (texture px in the image), x (source px from the axis), y (source px), z (depth towards the viewer),
++//             corr[key] = [dx, dy, ...] per vertex: what the drawings show beyond a rigid turn, tris
++// A vertex at yaw t, pitch p is at x = axis + x cos t + z sin t (+ correction), then nodded about pivotY.
++
++const DEG = Math.PI / 180;
++
++/** Checks head25d.json and returns it, or throws. */
++function parseHead25d(data) {
++  const fail = msg => { throw new Error(`head25d.json: ${msg}`); };
++  if (!data || typeof data !== 'object' || data.version !== 1) fail('version must be 1');
++  const num = (v, name) => { if (typeof v !== 'number' || !Number.isFinite(v)) fail(`${name} must be a finite number`); return v; };
++  num(data.axis, 'axis'); num(data.pivotY, 'pivotY');
++  if (!Array.isArray(data.keys) || data.keys.length < 2) fail('keys must list at least two angles');
++  data.keys.forEach((k, i) => { num(k, `keys[${i}]`); if (i && k <= data.keys[i - 1]) fail('keys must ascend'); });
++  if (!Array.isArray(data.parts) || !data.parts.length) fail('parts must not be empty');
++  for (const [i, P] of data.parts.entries()) {
++    const n = P?.x?.length;
++    if (typeof P?.name !== 'string' || typeof P.image !== 'string' || !/^[\w.-]+\.png$/.test(P.image)) fail(`parts[${i}] needs a name and a .png image`);
++    if (!n || ['y', 'z', 'u', 'v'].some(k => !Array.isArray(P[k]) || P[k].length !== n)) fail(`parts[${i}] vertex arrays differ in length`);
++    if (!Array.isArray(P.rect) || P.rect.length !== 4) fail(`parts[${i}].rect must be [x, y, w, h]`);
++    if (!Array.isArray(P.corr) || P.corr.length !== data.keys.length || P.corr.some(c => c.length !== n * 2)) fail(`parts[${i}].corr needs one [dx, dy] list per key`);
++    if (!Array.isArray(P.tris) || P.tris.length % 3 || P.tris.some(t => !(t >= 0 && t < n))) fail(`parts[${i}].tris are not triangles of its vertices`);
++  }
++  return data;
++}
++
++/** The files head25d.json names, relative to built/. */
++function head25dFiles(data) {
++  return ['head25d/head25d.json', 'head25d/base.png', ...data.parts.map(P => `head25d/${P.image}`)];
++}
++
++const VS = `#version 300 es
++layout(location = 0) in vec2 aUV;
++layout(location = 1) in vec3 aXYZ;
++layout(location = 2) in vec2 aC0;
++layout(location = 3) in vec2 aC1;
++uniform vec2 uScale, uOffset;
++uniform float uAxis, uYaw, uPitch, uPivotY, uK, uZ0, uZ1, uBias;
++uniform vec3 uRoll; // pivot x, pivot y, angle
++out vec2 vUV;
++void main() {
++  vUV = aUV;
++  float c = cos(uYaw), s = sin(uYaw);
++  vec2 corr = mix(aC0, aC1, uK);
++  float x1 = aXYZ.x * c + aXYZ.z * s, z1 = aXYZ.z * c - aXYZ.x * s;
++  float cp = cos(uPitch), sp = sin(uPitch), y0 = aXYZ.y + corr.y - uPivotY;
++  vec2 p = vec2(uAxis + x1 + corr.x, uPivotY + y0 * cp - z1 * sp);
++  float d = z1 * cp + y0 * sp + uBias;
++  float cr = cos(uRoll.z), sr = sin(uRoll.z);
++  vec2 q = p - uRoll.xy;
++  p = uRoll.xy + vec2(q.x * cr - q.y * sr, q.x * sr + q.y * cr);
++  float depth = clamp((d - uZ0) / (uZ1 - uZ0), 0.0, 1.0);
++  gl_Position = vec4(p * uScale + uOffset, 1.0 - depth * 2.0 * 0.999, 1.0);
++}`;
++const FS = `#version 300 es
++precision highp float;
++in vec2 vUV; uniform sampler2D uTex; uniform float uCut, uAlpha; out vec4 o;
++void main() {
++  vec4 c = texture(uTex, vUV);       // premultiplied
++  if (c.a < uCut) discard;           // solid inside writes depth, the soft edge is drawn after it
++  o = c * uAlpha;
++}`;
++const COMPOSE_VS = `#version 300 es
++out vec2 vUV;
++void main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vUV = p * 0.5 + 0.5; gl_Position = vec4(p, 0, 1); }`;
++const COMPOSE_FS = `#version 300 es
++precision highp float; in vec2 vUV; uniform sampler2D uTex; out vec4 o; void main() { o = texture(uTex, vUV); }`;
++
++function program(gl, vs, fs) {
++  const p = gl.createProgram();
++  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
++    const sh = gl.createShader(type);
++    gl.shaderSource(sh, src); gl.compileShader(sh);
++    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
++    gl.attachShader(p, sh); gl.deleteShader(sh);
++  }
++  gl.linkProgram(p);
++  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
++  const u = new Proxy({}, { get: (cache, name) => (cache[name] ??= gl.getUniformLocation(p, name)) });
++  return { prog: p, u };
++}
++
++class Head25D {
++  /** @param {WebGL2RenderingContext} gl @param {any} data parsed head25d.json @param {Record<string, any>} images by part image name
++   * @param {{ pivotX: number, pivotY: number, maxRoll: number }} head rig.head (roll pivot and amount) */
++  constructor(gl, data, images, head) {
++    this.gl = gl; this.data = data; this.head = head;
++    this.prog = program(gl, VS, FS);
++    this.compose = program(gl, COMPOSE_VS, COMPOSE_FS);
++    this.keys = data.keys;
++    this.yawMax = data.yawMax ?? Math.min(50, Math.max(...data.keys.map(Math.abs)));
++    this.pitchMax = data.pitchMax ?? 18;
++    // every vertex of every part, for the sprites to take their depth from
++    this.points = [];
++    this.parts = data.parts.map((P, pi) => {
++      const n = P.x.length, [rx, ry, rw, rh] = P.rect;
++      const uv = new Float32Array(n * 2), xyz = new Float32Array(n * 3);
++      for (let i = 0; i < n; i++) {
++        uv[i * 2] = P.u[i] / rw; uv[i * 2 + 1] = P.v[i] / rh;
++        xyz[i * 3] = P.x[i]; xyz[i * 3 + 1] = P.y[i]; xyz[i * 3 + 2] = P.z[i];
++        this.points.push({ part: pi, i, x: data.axis + P.x[i], y: P.y[i], z: P.z[i] });
++      }
++      void rx; void ry;
++      return this.mesh(images[P.image], uv, xyz, P.corr.map(c => Float32Array.from(c)), Uint32Array.from(P.tris), P.z);
++    });
++    let zmax = 0;
++    for (const p of this.points) zmax = Math.max(zmax, Math.hypot(p.x - data.axis, p.z), Math.abs(p.y - data.pivotY));
++    this.zmax = zmax * 1.5 + 16;
++    // the parts drawn frontmost in the frontal drawing win where overlapping edges nearly tie in depth
++    const front = this.parts.map(P => P.meanZ);
++    [...front.keys()].sort((i, j) => front[i] - front[j]).forEach((i, rank) => { this.parts[i].bias = rank * 3; });
++    this.sprites = new Map();
++    this.target = null;
++  }
++
++  mesh(img, uv, xyz, corr, tris, z) {
++    const gl = this.gl;
++    const buf = (d, t = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, gl.STATIC_DRAW); return b; };
++    const tex = gl.createTexture();
++    gl.bindTexture(gl.TEXTURE_2D, tex);
++    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
++    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
++    gl.generateMipmap(gl.TEXTURE_2D);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
++    let meanZ = 0; for (const v of z) meanZ += v; meanZ /= z.length;
++    // the winding a front-facing triangle has on screen (y flips on the way to clip space), so triangles that
++    // fold over when the mesh turns past what its drawing shows can be culled
++    const [a, b, c] = tris;
++    const cross = (uv[b * 2] - uv[a * 2]) * -(uv[c * 2 + 1] - uv[a * 2 + 1]) - -(uv[b * 2 + 1] - uv[a * 2 + 1]) * (uv[c * 2] - uv[a * 2]);
++    const x = []; for (let i = 0; i < xyz.length; i += 3) x.push(xyz[i]);
++    return { tex, uv: buf(uv), xyz: buf(xyz), corr: corr.map(c => buf(c)), ib: buf(tris, gl.ELEMENT_ARRAY_BUFFER), count: tris.length,
++      x, z: Array.from(z), meanZ, bias: 0, cull: cross > 0 ? gl.BACK : gl.FRONT, vao: gl.createVertexArray() };
++  }
++
++  /** A drawn eye / mouth variant on the face: its grid vertices take depth and corrections from the nearest
++   * vertices of the frontmost part under them. @param {{ rest: Float32Array, uv: Float32Array, tris: Uint32Array }} grid */
++  addSprite(name, img, grid) {
++    const n = grid.rest.length / 2, d = this.data, K = this.keys.length;
++    const xyz = new Float32Array(n * 3), corr = Array.from({ length: K }, () => new Float32Array(n * 2));
++    const zs = [], votes = new Map();
++    for (let i = 0; i < n; i++) {
++      const x = grid.rest[i * 2], y = grid.rest[i * 2 + 1];
++      // nearest few vertices; the frontmost part among them decides
++      const near = this.points.map(p => [(p.x - x) ** 2 + (p.y - y) ** 2, p]).sort((a, b) => a[0] - b[0]).slice(0, 12);
++      const front = near.reduce((best, e) => (e[1].z > best[1].z ? e : best))[1].part;
++      const use = near.filter(e => e[1].part === front).slice(0, 4);
++      votes.set(front, (votes.get(front) ?? 0) + 1);
++      let wsum = 0, z = 0;
++      const c = new Float64Array(K * 2);
++      for (const [dd, p] of use) {
++        const w = 1 / (Math.sqrt(dd) + 1);
++        wsum += w; z += w * p.z;
++        const P = d.parts[p.part];
++        for (let k = 0; k < K; k++) { c[k * 2] += w * P.corr[k][p.i * 2]; c[k * 2 + 1] += w * P.corr[k][p.i * 2 + 1]; }
++      }
++      xyz[i * 3] = x - d.axis; xyz[i * 3 + 1] = y; xyz[i * 3 + 2] = z / wsum + 1.5;  // a hair in front of the face
++      for (let k = 0; k < K; k++) { corr[k][i * 2] = c[k * 2] / wsum; corr[k][i * 2 + 1] = c[k * 2 + 1] / wsum; }
++      zs.push(z / wsum);
++    }
++    const m = this.mesh(img, grid.uv, xyz, corr, grid.tris, zs);
++    m.alpha = 0;
++    // drawn just in front of the part it lies on (that part's tie-break bias)
++    m.bias = this.parts[[...votes].sort((p, q) => q[1] - p[1])[0][0]].bias;
++    this.sprites.set(name, m);
++  }
++
++  /** Sets how strongly each sprite shows this frame (0 hides it). */
++  setSpriteAlpha(name, alpha) { const s = this.sprites.get(name); if (s) s.alpha = alpha; }
++
++  /** Pose from the avatar parameters (angleX / angleY / angleZ, each ±30). */
++  pose(P) {
++    return { yaw: P.angleX / 30 * this.yawMax, pitch: P.angleY / 30 * this.pitchMax, roll: -P.angleZ / 30 * this.head.maxRoll };
++  }
++
++  /** Draws the head over whatever is bound, through an offscreen target with its own depth buffer. */
++  draw(pose, scale, offset, width, height) {
++    const gl = this.gl;
++    const prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING);
++    const t = this.ensureTarget(width, height);
++    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb);
++    gl.viewport(0, 0, width, height);
++    gl.clearColor(0, 0, 0, 0); gl.clearDepth(1);
++    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
++    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
++    const keys = this.keys, kd = Math.max(keys[0], Math.min(keys[keys.length - 1], pose.yaw));
++    let k0 = keys.findIndex((k, i) => i < keys.length - 1 && kd <= keys[i + 1]); if (k0 < 0) k0 = keys.length - 2;
++    const kt = (kd - keys[k0]) / (keys[k0 + 1] - keys[k0]);
++    const yaw = pose.yaw * DEG, c = Math.cos(yaw), s = Math.sin(yaw);
++    const { prog: p, u } = this.prog;
++    gl.useProgram(p);
++    gl.uniform2fv(u.uScale, scale); gl.uniform2fv(u.uOffset, offset);
++    gl.uniform1f(u.uAxis, this.data.axis); gl.uniform1f(u.uYaw, yaw); gl.uniform1f(u.uPitch, pose.pitch * DEG);
++    gl.uniform1f(u.uPivotY, this.data.pivotY); gl.uniform1f(u.uK, kt);
++    gl.uniform1f(u.uZ0, -this.zmax); gl.uniform1f(u.uZ1, this.zmax);
++    gl.uniform3f(u.uRoll, this.head.pivotX, this.head.pivotY, pose.roll);
++    gl.uniform1i(u.uTex, 0); gl.activeTexture(gl.TEXTURE0);
++    const depthOf = M => { let d = 0; for (let i = 0; i < M.x.length; i++) d += M.z[i] * c - M.x[i] * s; return d / M.x.length; };
++    const order = this.parts.map(M => [depthOf(M), M]).sort((a, b) => a[0] - b[0]).map(e => e[1]);
++    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
++    gl.enable(gl.CULL_FACE);
++    const sprites = [...this.sprites.values()].filter(S => S.alpha > 0.001);
++    for (const [cut, write] of [[0.5, true], [0.004, false]]) {
++      gl.uniform1f(u.uCut, cut); gl.depthMask(write);
++      for (const M of order) this.drawMesh(M, k0, 1);
++    }
++    gl.depthMask(false);
++    gl.uniform1f(u.uCut, 0.004);
++    for (const S of sprites) this.drawMesh(S, k0, S.alpha);
++    gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
++    gl.bindVertexArray(null);
++    // over the avatar below
++    gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb);
++    gl.viewport(0, 0, width, height);
++    gl.useProgram(this.compose.prog);
++    gl.bindTexture(gl.TEXTURE_2D, t.tex);
++    gl.uniform1i(this.compose.u.uTex, 0);
++    gl.drawArrays(gl.TRIANGLES, 0, 3);
++  }
++
++  drawMesh(M, k0, alpha) {
++    const gl = this.gl, { u } = this.prog;
++    gl.bindVertexArray(M.vao);
++    const attr = (loc, b, size) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); };
++    attr(0, M.uv, 2); attr(1, M.xyz, 3); attr(2, M.corr[k0], 2); attr(3, M.corr[k0 + 1], 2);
++    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, M.ib);
++    gl.uniform1f(u.uBias, M.bias); gl.uniform1f(u.uAlpha, alpha);
++    gl.cullFace(M.cull);
++    gl.bindTexture(gl.TEXTURE_2D, M.tex);
++    gl.drawElements(gl.TRIANGLES, M.count, gl.UNSIGNED_INT, 0);
++  }
++
++  ensureTarget(w, h) {
++    const gl = this.gl;
++    if (this.target && this.target.w === w && this.target.h === h) return this.target;
++    this.freeTarget();
++    const tex = gl.createTexture();
++    gl.bindTexture(gl.TEXTURE_2D, tex);
++    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
++    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
++    const depth = gl.createRenderbuffer();
++    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
++    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
++    const fb = gl.createFramebuffer();
++    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
++    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
++    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
++    this.target = { w, h, tex, depth, fb };
++    return this.target;
++  }
++
++  freeTarget() {
++    const gl = this.gl, t = this.target;
++    if (!t) return;
++    gl.deleteFramebuffer(t.fb); gl.deleteRenderbuffer(t.depth); gl.deleteTexture(t.tex);
++    this.target = null;
++  }
++
++  destroy() {
++    const gl = this.gl;
++    this.freeTarget();
++    for (const M of [...this.parts, ...this.sprites.values()]) {
++      gl.deleteTexture(M.tex); gl.deleteVertexArray(M.vao);
++      for (const b of [M.uv, M.xyz, M.ib, ...M.corr]) gl.deleteBuffer(b);
++    }
++    gl.deleteProgram(this.prog.prog); gl.deleteProgram(this.compose.prog);
++  }
++}
++
++function head25dArchiveNames(files) {
++  try {
++    const raw = files["built/head25d/head25d.json"];
++    if (!raw) return [];
++    const data = JSON.parse(new TextDecoder().decode(raw));
++    return head25dFiles(data).filter(name => Object.hasOwn(files, `built/${name}`));
++  } catch { return []; }
++}
++return { parseHead25d, head25dFiles, Head25D, head25dArchiveNames };
++})();
++
+ /*! fflate
+ MIT License
+ 
+@@ -614,7 +910,7 @@ function tr(e) {
    function $(M, E, O, L) {
      const U = (M - h.cx) / h.rx, V = (E - h.cy) / h.ry, F = 1 - U * U - V * V;
      if (F <= 0) return [0, 0];
@@ -11,7 +311,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..4fd6c5ab4f988fdeeaccd8d04c694af1
      return [O * h.shiftX * C, -L * h.shiftY * C];
    }
    function Y(M, E, O, L) {
-@@ -651,7 +651,7 @@ function tr(e) {
+@@ -651,7 +947,7 @@ function tr(e) {
        F[1] += (M - e.face.brow.cx) * Math.sin(oe);
      }
      F[1] += L.mouthOpen * 3.5 * O.jaw;
@@ -20,7 +320,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..4fd6c5ab4f988fdeeaccd8d04c694af1
      if (F[0] += G * (8 * O.nose + 5 * O.mouth) + (M - e.face.eyeA.cx) * 0.12 * G * O.eyeA - (M - e.face.eyeB.cx) * 0.12 * G * O.eyeB - G * 9 * O.earR + G * 4 * O.earL - G * 10 * (O.bunL + O.bunR), F[1] -= ee * (6 * O.nose + 3 * O.mouth), F[1] += (E - e.face.eyeA.cy) * -0.06 * Math.abs(ee) * O.eyeA + (E - e.face.eyeB.cy) * -0.06 * Math.abs(ee) * O.eyeB, D(F, O.head, L, O.turn), T(F, E, L, O.chest, O.breath, O.shoulder, O.legs), w && O.arms.some((oe) => oe.arm > 0)) {
        const oe = [
          L.angleX,
-@@ -1007,7 +1007,7 @@ function dr(e, t) {
+@@ -1007,7 +1303,7 @@ function dr(e, t) {
      vec2 r = p - uMouth.xy;
      float s = dot(r, d) / uMouth.w, t = dot(r, n);
      float form = uMouthState.y;                       // -1 wide "i" .. +1 round "o"
@@ -29,7 +329,80 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..4fd6c5ab4f988fdeeaccd8d04c694af1
      float k = 1.0 - (s / wf) * (s / wf);
      if (k <= 0.0) return base;
      float line = uMouthState.z * (1.0 - s * s);
-@@ -2727,7 +2727,7 @@ async function Gr(e, t) {
+@@ -1175,7 +1471,7 @@ function dr(e, t) {
+         w.deleteTexture(s.tex), s.normal && w.deleteTexture(s.normal), s.headBuf && w.deleteBuffer(s.headBuf), w.deleteVertexArray(s.vao);
+         for (const g of [s.posBuf, s.uvBuf, s.triBuf, s.lineBuf]) w.deleteBuffer(g);
+       }
+-      w.deleteProgram(this.main.prog), w.deleteProgram(this.line.prog), this.lit && w.deleteProgram(this.lit.prog), this.shadow?.destroy(), this.layers.length = 0;
++      w.deleteProgram(this.main.prog), w.deleteProgram(this.line.prog), this.lit && w.deleteProgram(this.lit.prog), this.shadow?.destroy(), this.head25d?.destroy(), this.head25d = null, this.layers.length = 0;
+     }
+     setLighting(w) {
+       if (this.lighting = lr({ ...et, ...w }) ?? et, !this.lighting.enabled) return;
+@@ -1210,7 +1506,7 @@ function dr(e, t) {
+       s.uniform2fv(b.u.uScale, this.scale), s.uniform2fv(b.u.uOffset, this.offset), s.uniform1i(b.u.uTex, 0), s.uniform4fv(b.u.uEyeBox, r.flatMap((A) => [A.x0, A.x1, 0, 0])), s.uniform1fv(b.u.uEyeTop, r.flatMap((A) => A.top)), s.uniform1fv(b.u.uEyeBot, r.flatMap((A) => A.bot)), s.uniform4fv(b.u.uEyeState, w.eyes), s.uniform4f(b.u.uMouth, o.cx, o.cy, o.angle, o.halfLen), s.uniform4f(b.u.uMouthState, w.mouthOpen, w.mouthForm, o.bow, 0), s.uniform4f(b.u.uCheeks, a[0][0], a[0][1], a[1][0], a[1][1]), s.uniform1f(b.u.uCheek, w.cheek), s.activeTexture(s.TEXTURE0);
+       for (const A of this.layers)
+         !A.visible || A.overlay || this.drawLayer(A, A.alpha ?? 1);
+-      if (this.original && w.originalAlpha > 0 && this.drawLayer(this.original, w.originalAlpha), x && this.shadow.composite(this.lighting), w.showMesh) {
++      if (this.head25d && w.head25d && this.head25d.draw(w.head25d, this.scale, this.offset, this.canvas.width, this.canvas.height), this.original && w.originalAlpha > 0 && this.drawLayer(this.original, w.originalAlpha), x && this.shadow.composite(this.lighting), w.showMesh) {
+         const A = this.line;
+         s.useProgram(A.prog), s.uniform2fv(A.u.uScale, this.scale), s.uniform2fv(A.u.uOffset, this.offset);
+         for (const R of this.layers)
+@@ -1718,7 +2014,9 @@ function Ar(e, t) {
+         return { eyes: te, mouth: Z, mouthDrawn: j && (!M || !!E) };
+       },
+       /** Whether each eye has the closed and half-closed drawings, so the layered eye stays open. */
+-      eyesDrawn: X
++      eyesDrawn: X,
++      /** Each drawing's grid, image and layer (the optional 2.5D head draws them on its face). */
++      items: () => Object.entries(Y).map(([name, it]) => ({ name, mesh: it.mesh, layer: it.layer, image: R[name] }))
+     };
+   }
+   return { createSprites: x, mouthShape: d, eyeSprite: p };
+@@ -2670,6 +2968,15 @@ async function Gr(e, t) {
+     return `${x}${S}${k === void 0 ? "" : `?b=${k}`}`;
+   }, A = await $t(b("layers.json")), N = [s.length ? "base_cloth" : "base", ...n.hand ? ["hand"] : [], ...f.map((S) => S.name), ...s.map((S) => `cloth_${S.name}`), ...[0, 1].flatMap((S) => Mn.map((k) => `eye${S}_${k}`)), "hairmask"], $ = Object.fromEntries(await Promise.all(N.map(async (S) => [S, await Yt(b(`${S}.png`, A.build))])));
+   s.length && ($.base = $.base_cloth);
++  let H25 = null;
++  if (t.head25d !== !1 && !s.length && (!t.assets || t.assets["head25d/head25d.json"])) try {
++    const d25 = MA_H25D.parseHead25d(await $t(b("head25d/head25d.json")));
++    const f25 = [...new Set(["base.png", ...d25.parts.map((P) => P.image)])];
++    const i25 = Object.fromEntries(await Promise.all(f25.map(async (f) => [f, await Yt(b(`head25d/${f}`, A.build))])));
++    H25 = { data: d25, imgs: i25 }, $.base = i25["base.png"];
++  } catch (err) {
++    t.assets && console.warn("2.5D head not loaded:", err);
++  }
+   const Y = $n($.hairmask, 0), D = (S, k) => Y[Math.min(o.h - 1, Math.max(0, Math.round(k))) * o.w + Math.min(o.w - 1, Math.max(0, Math.round(S)))] / 255, T = new h(e, { padTop: t.padTop ?? n.view.padTop, padSide: t.padSide ?? n.view.padSide, fit: t.fit }), _ = { base: [0, 0, o.w, o.h], ...A.layers }, z = new w(), X = (S) => {
+     const k = `cloth_${S.name}`, P = p(_[k], n.mesh.clothCell ?? 8, Ze($[k]), $[k].width);
+     z.attach(S.name, P), T.addLayer(k, $[k], P);
+@@ -2680,13 +2987,14 @@ async function Gr(e, t) {
+     const k = j.rest[S * 2], P = j.rest[S * 2 + 1];
+     H.push(i(k, P, D(k, P)));
+   }
+-  T.addLayer("base", $.base, j, { face: !0 });
++  T.addLayer("base", $.base, j, { face: !H25 });
+   const I = [];
+   a.forEach((S, k) => {
+     for (const P of Mn) {
+       const ae = `eye${k}_${P}`, ie = p(_[ae], P === "ball" ? n.mesh.eyeBallCell : n.mesh.eyeCell, Ze($[ae]), $[ae].width), de = [];
+       for (let Ae = 0; Ae < ie.rest.length / 2; Ae++) de.push(i(ie.rest[Ae * 2], ie.rest[Ae * 2 + 1], 0));
+       const we = T.addLayer(ae, $[ae], ie, { eyeBall: P === "ball" ? k : void 0 });
++      H25 && (we.visible = !1);
+       I.push({ e: S, eye: k, part: P, mesh: ie, W: de, layer: we });
+     }
+   });
+@@ -2699,6 +3007,11 @@ async function Gr(e, t) {
+   } catch (S) {
+     console.warn("eye / mouth sprites not loaded:", S);
+   }
++  if (H25) {
++    const h25 = new MA_H25D.Head25D(T.gl, H25.data, H25.imgs, n.head);
++    for (const it of ne?.items?.() ?? []) h25.addSprite(it.name, it.image, it.mesh);
++    T.head25d = h25;
++  }
+   s.filter((S) => !S.behind).forEach(X);
+   let Q = null;
+   try {
+@@ -2727,7 +3040,7 @@ async function Gr(e, t) {
        const de = Z * (M[ae] ?? 1);
        k[ae] = de === 1 ? ie : (k[ae] ?? 0) + (ie - (k[ae] ?? 0)) * de;
      }
@@ -38,3 +411,28 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..4fd6c5ab4f988fdeeaccd8d04c694af1
      const P = O.apply(k, S);
      return E = P, P;
    }
+@@ -2747,6 +3060,7 @@ async function Gr(e, t) {
+     }
+     const we = ne?.update(k, P, S, Er(O.name, W.mode === "manual" ? null : W.expr));
+     if (we) for (const K of I) we.eyes[K.eye] && (K.layer.alpha = 0);
++    if (T.head25d) for (const it of ne?.items?.() ?? []) T.head25d.setSpriteAlpha(it.name, it.layer.visible ? it.layer.alpha ?? 1 : 0), it.layer.visible = !1;
+     Q?.update(k, P, u, L);
+     const Ae = B.pos, Ue = B.rest, ve = l(k);
+     for (let K = 0; K < q.length; K++)
+@@ -2754,6 +3068,7 @@ async function Gr(e, t) {
+     re.chains.forEach((K, he) => Wr(K, J[he].mesh)), s.length && (z.step(k, S, P), z.deform());
+     const ce = n.view.irisTravel ?? 7;
+     T.draw({
++      ...T.head25d && { head25d: T.head25d.pose(k) },
+       angleX: k.angleX,
+       angleY: k.angleY,
+       angleZ: k.angleZ,
+@@ -3762,7 +4077,7 @@ function Dt(e) {
+     u.splice(0).forEach((v) => URL.revokeObjectURL(v));
+   };
+   try {
+-    for (const v of new Set(a)) {
++    for (const v of new Set([...a, ...MA_H25D.head25dArchiveNames(t)])) {
+       const m = URL.createObjectURL(new Blob([new Uint8Array(t[`built/${v}`])], { type: v.endsWith(".json") ? "application/json" : "image/png" }));
+       u.push(m), i[v] = m;
+     }

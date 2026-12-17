@@ -486,12 +486,76 @@ function readCheckedArchive(
   }
 
   const warnings: string[] = [];
+  const head = readHead25d(entries, rig.image);
+  if (head instanceof Map) for (const [name, png] of head) files.set(name, png);
+  else if (head) warnings.push(head);
   if (sprites.size === 0)
     warnings.push("This avatar has no drawn mouth or eye shapes, so simple ones are drawn for it.");
   if (files.size > RUNTIME_MAX_ENTRIES || [...files.values()].some((file) => file.length > RUNTIME_MAX_ENTRY_BYTES)) {
     warnings.push("This avatar may be too large for the mesh avatar player to open.");
   }
   return { files, sprites, hash: sha256Hex(upload).slice(0, 10), warnings };
+}
+
+/** Most vertices a 2.5D head may carry, over all its parts (a real head has about a thousand). */
+const HEAD25D_MAX_VERTICES = 20_000;
+const HEAD25D_MAX_PARTS = 32;
+const HEAD25D_IMAGE = /^[A-Za-z0-9_.-]+\.png$/u;
+
+/** Optional 2.5D head (`built/head25d/`, mesh-avatar-studio; played by this fork's mesh-avatar@0.7.2 patch). Kept
+ *  only when complete and within bounds; otherwise left out with a warning, and the avatar plays its flat head.
+ *  Returns the files to keep, a warning, or null when the archive has none. */
+function readHead25d(
+  entries: Map<string, { read(maxBytes: number): Buffer; size: number }>,
+  image: { width: number; height: number },
+): Map<string, Buffer> | string | null {
+  const entry = entries.get("built/head25d/head25d.json");
+  if (!entry) return null;
+  const dropped = "This avatar's turning head was left out (its files are incomplete), so its head stays flat.";
+  try {
+    const { bytes, value } = readJson(entry, "built/head25d/head25d.json");
+    const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+    const numbers = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(finite);
+    const keys = value.keys;
+    const parts = value.parts;
+    if (value.version !== 1 || !finite(value.axis) || !finite(value.pivotY)) throw new Error("header");
+    if (!Array.isArray(keys) || keys.length < 2 || keys.length > 64 || !keys.every(finite)) throw new Error("keys");
+    if (!Array.isArray(parts) || !parts.length || parts.length > HEAD25D_MAX_PARTS) throw new Error("parts");
+    let vertices = 0;
+    const kept = new Map<string, Buffer>([["built/head25d/head25d.json", bytes]]);
+    const pictures = new Set(["base.png"]);
+    for (const part of parts as Record<string, unknown>[]) {
+      const n = Array.isArray(part?.x) ? part.x.length : 0;
+      vertices += n;
+      if (!n || vertices > HEAD25D_MAX_VERTICES || typeof part.name !== "string") throw new Error("part");
+      if (typeof part.image !== "string" || !HEAD25D_IMAGE.test(part.image)) throw new Error("image name");
+      if (!(["x", "y", "z", "u", "v"] as const).every((k) => numbers(part[k], n))) throw new Error("vertices");
+      if (!numbers(part.rect, 4)) throw new Error("rect");
+      const corr = part.corr;
+      if (!Array.isArray(corr) || corr.length !== keys.length || !corr.every((c) => numbers(c, n * 2))) {
+        throw new Error("corrections");
+      }
+      const tris = part.tris;
+      if (!Array.isArray(tris) || tris.length % 3 || tris.length > n * 6) throw new Error("triangles");
+      if (!tris.every((t) => Number.isInteger(t) && t >= 0 && t < n)) throw new Error("triangles");
+      pictures.add(part.image);
+    }
+    for (const picture of pictures) {
+      const name = `built/head25d/${picture}`;
+      const png = entries.get(name)?.read(AVATAR_IMPORT_MAX_BYTES);
+      const size = png?.subarray(0, 8).equals(PNG_SIGNATURE) ? readImageDimensionsFromBuffer(png) : null;
+      if (!png || !size || size.width > image.width || size.height > image.height) throw new Error(name);
+      kept.set(name, png);
+    }
+    return kept;
+  } catch (error) {
+    if (error instanceof AvatarImportError && error.message === TOO_LARGE) throw error;
+    logger.warn(
+      "[avatars] Left out a .mavatar's 2.5D head: %s",
+      error instanceof Error ? error.message : String(error),
+    );
+    return dropped;
+  }
 }
 
 /** A `.mavatar` the runtime opens: stored (uncompressed) entries, `avatar.json` first. The generation lane
