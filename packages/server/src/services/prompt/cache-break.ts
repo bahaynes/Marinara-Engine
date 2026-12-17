@@ -7,6 +7,7 @@
 // is a break. This finds the first such change and, when it can, the lorebook entry it came from.
 
 import { extraHasCachedPrompt, readPromptSidecar } from "../storage/prompt-sidecar.js";
+import { parseJsonRecord as parseExtra } from "../../utils/large-json.js";
 
 export interface CacheBreakSource {
   label: string;
@@ -88,15 +89,6 @@ export function findCacheBreak(
 }
 
 type StoredMessage = { id: string; role: string; createdAt: string; extra?: unknown };
-
-const parseExtra = (extra: unknown): Record<string, unknown> => {
-  if (typeof extra !== "string") return (extra as Record<string, unknown> | null) ?? {};
-  try {
-    return JSON.parse(extra) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-};
 
 const scanSources = (scan: unknown): CacheBreakSource[] => {
   const entries = (scan as { activatedEntries?: Array<{ name?: unknown; content?: unknown }> } | null)
