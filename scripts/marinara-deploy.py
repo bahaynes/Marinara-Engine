@@ -187,7 +187,9 @@ def backup_data(dest_dir):
     if not ok:
         return f"could not stop marinara: {text[-200:]}"
     say(f"backing up the data dir to {dest}")
-    r = subprocess.run(["tar", "-cf", dest, "--exclude", f"{os.path.basename(DATA_DIR)}/backups", "-C", os.path.dirname(DATA_DIR), os.path.basename(DATA_DIR)],
+    # codex/tmp is the Codex CLI's scratch space, created root-owned and unreadable from the host.
+    excludes = [arg for sub in ("backups", "codex/tmp") for arg in ("--exclude", f"{os.path.basename(DATA_DIR)}/{sub}")]
+    r = subprocess.run(["tar", "-cf", dest, *excludes, "-C", os.path.dirname(DATA_DIR), os.path.basename(DATA_DIR)],
                        capture_output=True, text=True)
     if r.returncode != 0:
         docker("start", "marinara")
