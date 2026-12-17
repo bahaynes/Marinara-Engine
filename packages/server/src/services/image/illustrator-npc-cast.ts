@@ -1,8 +1,9 @@
 // custom-mods: people the Illustrator can draw who have no card of their own.
-import { existsSync } from "fs";
-import { join } from "path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { logger } from "../../lib/logger.js";
 import { DATA_DIR } from "../../utils/data-dir.js";
+import { trimmedStringOrEmpty as text } from "../../utils/large-json.js";
 import { npcAvatarSlug } from "../game/npc-avatar-utils.js";
 import { getCapabilityService } from "../capability-packages/capability-service-registry.service.js";
 import { buildUncaptionedCharacterAppearanceBlock, splitEnsembleAppearance } from "./character-prompts.js";
@@ -68,8 +69,6 @@ export function getNpcRegistryService(): NpcRegistryService | null {
 export function isIllustratorNpcCastId(id: string): boolean {
   return id.startsWith("npc:") || id.startsWith("npc-registry:");
 }
-
-const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
 const sameName = (a: string, b: string) => {
   const left = a.trim().toLowerCase();

@@ -1,13 +1,10 @@
 // custom-mods: keeps World State output that models send in the incremental row shape, and starts a blank state.
 import { isTrackerRowsUpdate } from "@marinara-engine/shared";
 import { logger } from "../../lib/logger.js";
+import { trimmedStringOrEmpty as text } from "../../utils/large-json.js";
 
 const WORLD_FIELDS = ["date", "time", "location", "weather", "temperature"] as const;
 const WORLD_RESULT_KEYS = new Set<string>([...WORLD_FIELDS, "worldCustomFields", "recentEvents"]);
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
 
 /**
  * The apply path reads world fields only from the result root, so `{"updates":[{"name":"time","value":"16:32"}]}`

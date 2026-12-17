@@ -37,10 +37,7 @@ import {
   filterToPresentCharacters,
   readAgentComfyVariables,
 } from "../../image/image-agent-comfy-extensions.js";
-import {
-  comfyLayoutLookSourcesFromContext,
-  finishComfyLayoutBoxes,
-} from "../../image/comfyui-layout-placeholders.js";
+import { comfyLayoutLookSourcesFromContext, finishComfyLayoutBoxes } from "../../image/comfyui-layout-placeholders.js";
 import {
   buildIllustratorCastLookLines,
   ensureIllustratorNpcPortraits,

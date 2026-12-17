@@ -1023,11 +1023,7 @@ import {
   resolveGenerationProviderRuntime,
   resolveReasoningMacroValue,
 } from "../services/generation/provider-generation-runtime.js";
-import {
-  normalizeHistoryDropStep,
-  steppedLimitFloor,
-  supportsNativeToolCalls,
-} from "@marinara-engine/shared";
+import { normalizeHistoryDropStep, steppedLimitFloor, supportsNativeToolCalls } from "@marinara-engine/shared";
 import { planGameToolCalls } from "../services/generation/game-tool-planning.js";
 import { extractLeadingGmPlanning, stripStrayRuleLines } from "../services/game/gm-planning.js";
 import {

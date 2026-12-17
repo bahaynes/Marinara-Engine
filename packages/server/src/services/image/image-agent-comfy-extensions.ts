@@ -7,8 +7,9 @@
 //   real reference slot order is known (location first, skipped avatars, de-duplication, slot cap).
 // - Present-character gating: keep the agent and its references to characters the tracker says are
 //   present in the scene.
-import type { AgentContext } from "@marinara-engine/shared";
+import { escapeRegExp, type AgentContext } from "@marinara-engine/shared";
 import { logger } from "../../lib/logger.js";
+import { isRecord } from "../../utils/large-json.js";
 import { readIllustratorImageAppearanceOverride, splitEnsembleAppearance } from "./character-prompts.js";
 import { COMFYUI_MAX_REFERENCE_IMAGES } from "./comfyui-reference-placeholders.js";
 
@@ -26,10 +27,6 @@ export interface WorkflowVariableDeclaration {
   max?: number;
   default: VariableValue;
   description?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 function normalizeName(value: string): string {
@@ -234,10 +231,6 @@ export function maxReferenceSlotsForSource(source: string): number {
 }
 
 const NAME_WORD_STOPWORDS = new Set(["the", "of", "and", "von", "van", "de", "la", "le", "sir", "lady", "lord"]);
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /**
  * Rewrite [[Name]] tokens to "image N" using the final slot owners; unslotted names stay plain names.

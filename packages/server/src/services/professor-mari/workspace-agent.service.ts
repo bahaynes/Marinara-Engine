@@ -134,7 +134,10 @@ import { isMariReviewVisibleInChat } from "./mari-session.js";
 import { createAppSettingsStorage } from "../storage/app-settings.storage.js";
 import { getProfessorMariWorkspaceSkillsService } from "./workspace-skills.service.js";
 import { localModels } from "../sidecar/local-models.js";
-import { getWorkspaceShellSandboxStatus, type WorkspaceShellSandboxStatus } from "../../platform/workspace-shell-sandbox.js";
+import {
+  getWorkspaceShellSandboxStatus,
+  type WorkspaceShellSandboxStatus,
+} from "../../platform/workspace-shell-sandbox.js";
 import { isLocalInferenceBaseUrl } from "../../middleware/ip-allowlist.js";
 import { WorkspaceCommands } from "./workspace-commands.js";
 import { activeHandbookIds, parseHandbookTurn, renderActiveHandbooksPrompt } from "./sticky-handbooks.js";

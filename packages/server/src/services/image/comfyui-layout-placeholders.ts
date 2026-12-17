@@ -1,4 +1,4 @@
-import type { SceneIllustrationCharacterPrompt } from "@marinara-engine/shared";
+import { escapeRegExp, type SceneIllustrationCharacterPrompt } from "@marinara-engine/shared";
 import { logger } from "../../lib/logger.js";
 import {
   COMFY_LAYOUT_INSTRUCTION_MARKER,
@@ -256,10 +256,6 @@ function sameLookName(a: string, b: string): boolean {
   const leftWords = left.split(" ");
   const rightWords = right.split(" ");
   return leftWords[0] === rightWords[0] && (leftWords.length === 1 || rightWords.length === 1);
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function loreField(name: string, field: "looks" | "outfit", lore: ComfyLayoutLookSources["lore"]): string {

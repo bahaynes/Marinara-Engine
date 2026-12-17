@@ -679,12 +679,7 @@ export async function prepareDryRun(
         ? (characterIds[0] ?? null)
         : null;
   const promptCharacterIds = resolvePromptCharacterIdsForTarget(characterIds, promptTargetCharacterId);
-  const sharedGroupPrompt = usesSharedGroupPromptCache(
-    chatMode,
-    dryRunGroupChatMode,
-    allCharacterIds.length,
-    chatMeta,
-  );
+  const sharedGroupPrompt = usesSharedGroupPromptCache(chatMode, dryRunGroupChatMode, allCharacterIds.length, chatMeta);
   const deferGroupPromptRegex =
     !sharedGroupPrompt &&
     chatMode === "roleplay" &&
