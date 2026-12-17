@@ -1,9 +1,9 @@
 // ──────────────────────────────────────────────
 // Service: Dynamic / Ephemeral Character Sprite Generation
 // ──────────────────────────────────────────────
-import { existsSync, readdirSync, statSync } from "fs";
-import { mkdir, writeFile } from "fs/promises";
-import { extname, join } from "path";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { extname, join } from "node:path";
 import { normalizeSpriteExpressionLabel } from "@marinara-engine/shared";
 import { eq } from "../../db/file-query.js";
 import type { DB } from "../../db/connection.js";
@@ -122,7 +122,7 @@ async function resolveReferenceImageBase64(
       const files = readdirSync(dir).filter((f) => SPRITE_EXTS.has(extname(f).toLowerCase()));
       const neutralFile = files.find((f) => /^(neutral|default|idle|normal)\./i.test(f)) ?? files[0];
       if (neutralFile) {
-        const { readFileSync } = await import("fs");
+        const { readFileSync } = await import("node:fs");
         return readFileSync(join(dir, neutralFile)).toString("base64");
       }
     } catch {
