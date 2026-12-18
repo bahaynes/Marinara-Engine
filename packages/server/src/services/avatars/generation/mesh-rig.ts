@@ -71,6 +71,7 @@ export interface MeshRigDraft {
 export interface MeshRigSaveRequest {
   owner: AvatarOwnerRef;
   archive: string;
+  wardrobeItemId?: string;
 }
 
 /** Mesh avatars don't need more than this; a bigger sprite is scaled down first. */
@@ -313,10 +314,14 @@ export async function generateMeshRig(
  *  2D importer like any uploaded `.mavatar`. */
 export async function saveMeshRig(request: MeshRigSaveRequest): Promise<AvatarGenerationResponse> {
   const extracted = await importMeshArchive(request.owner, base64ToBytes(request.archive));
-  const saved = await saveExtractedAvatar(request.owner, {
-    ...extracted,
-    data: { ...extracted.data, source: "generated" },
-  });
+  const saved = await saveExtractedAvatar(
+    request.owner,
+    {
+      ...extracted,
+      data: { ...extracted.data, source: "generated" },
+    },
+    request.wardrobeItemId ? { wardrobeItemId: request.wardrobeItemId } : undefined,
+  );
   return {
     kind: "mesh-avatar",
     config: saved.config,
