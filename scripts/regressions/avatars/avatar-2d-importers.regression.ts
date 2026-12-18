@@ -348,6 +348,24 @@ assert.deepEqual(plain.detected.aa, { target: "a", source: "preset", confidence:
 assert.deepEqual(plain.detected.blink, { target: "eyes_closed", source: "preset", confidence: 0.6 });
 assert.ok(plain.warnings.some((warning) => /no drawn mouth or eye shapes/u.test(warning)));
 
+// Optional wings (this fork's mesh-avatar patch): the player needs their layer and the base drawn without them.
+const wingedFiles = new Map(meshFiles);
+const wingedRig = JSON.parse(wingedFiles.get("rig.json")!.toString());
+wingedRig.wings = {
+  left: { root: [2, 2], wrist: [1, 1], tip: [1, 3] },
+  right: { root: [3, 2], wrist: [4, 1], tip: [4, 3] },
+};
+const wingedLayers = JSON.parse(wingedFiles.get("built/layers.json")!.toString());
+wingedLayers.layers.wings = [0, 0, 4, 4];
+wingedFiles.set("rig.json", Buffer.from(JSON.stringify(wingedRig)));
+wingedFiles.set("built/layers.json", Buffer.from(JSON.stringify(wingedLayers)));
+wingedFiles.set("built/wings.png", await paintPng(4, 4, solid(1, 2, 3)));
+const noWingBase = zipFiles(wingedFiles);
+await refused(mavatarImporter, "bad.mavatar", noWingBase, /damaged/u, "wings without base_wings.png");
+wingedFiles.set("built/base_wings.png", wingedFiles.get("built/base.png")!);
+const wingedStored = await storedArchive(await importFile(mavatarImporter, "winged.mavatar", zipFiles(wingedFiles)));
+assert.ok("built/wings.png" in wingedStored && "built/base_wings.png" in wingedStored, "both wing pictures are kept");
+
 // A re-zipped (deflated) archive with extra files imports; the stored copy keeps only what the player reads.
 const extras = new Map(await meshAvatarFiles({ sprites: true }));
 extras.set("source.png", await paintPng(4, 4, solid(1, 2, 3)));
