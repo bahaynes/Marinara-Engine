@@ -64,7 +64,10 @@ export function useAvatarModelActions(
   onChanged?: () => void,
   feedback: {
     save?: AvatarModelActionFeedback<AvatarConfig, AvatarConfigUpdate>;
-    importFile?: AvatarModelActionFeedback<AvatarImportResult, { kind: AvatarKind; file: File }>;
+    importFile?: AvatarModelActionFeedback<
+      AvatarImportResult,
+      { kind: AvatarKind; file: File; wardrobeItemId?: string }
+    >;
     remove?: AvatarModelActionFeedback<AvatarConfig | null, AvatarKind>;
   } = {},
 ) {
@@ -78,9 +81,10 @@ export function useAvatarModelActions(
     onError: (error, update) => feedback.save?.onError?.(error, update),
   });
   const importFile = useMutation({
-    mutationFn: ({ kind, file }: { kind: AvatarKind; file: File }) => {
+    mutationFn: ({ kind, file, wardrobeItemId }: { kind: AvatarKind; file: File; wardrobeItemId?: string }) => {
       const form = new FormData();
       form.append("kind", kind);
+      if (wardrobeItemId) form.append("wardrobeItemId", wardrobeItemId);
       form.append("file", file, file.name);
       return api.upload<AvatarImportResult>(`${avatarModelPath(owner)}/import`, form);
     },

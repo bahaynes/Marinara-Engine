@@ -10,6 +10,7 @@ import { isFullBodySprite } from "../renderers/pngtuber/pngtuber-layers";
 import { ConnectionSelect } from "../../../components/connections/ConnectionSelect";
 import { SpritePicker } from "./SpritePicker";
 import { useMeshRigJob, useOneAtATime, useSaveMeshRig } from "./use-avatar-generation";
+import { MeshAvatarWardrobeTargetSelect } from "../renderers/mesh-avatar/MeshAvatarWardrobeVariants";
 import { Spinner } from "../../../components/ui/Spinner";
 
 export interface ConnectionOption {
@@ -45,6 +46,7 @@ export function MeshAvatarSection({
       ? picked
       : preferredMeshSource(sprites);
   const [visionConnectionId, setVisionConnectionId] = useState<string | null>(null);
+  const [wardrobeTarget, setWardrobeTarget] = useState("");
   const saving = useOneAtATime();
   const job = useMeshRigJob(owner);
   const save = useSaveMeshRig(owner);
@@ -59,7 +61,10 @@ export function MeshAvatarSection({
     saving.run(async () => {
       if (!job.draft) return;
       try {
-        await save.mutateAsync(job.draft.archive);
+        await save.mutateAsync({
+          archive: job.draft.archive,
+          wardrobeItemId: wardrobeTarget || undefined,
+        });
         toast.success(t("avatars.generation.meshSaved"));
         job.discard();
         onChanged();
@@ -100,6 +105,12 @@ export function MeshAvatarSection({
         </label>
       </div>
       <p className="text-[0.625rem] text-[var(--muted-foreground)]">{t("avatars.generation.sourceSpriteHelp")}</p>
+      <MeshAvatarWardrobeTargetSelect
+        owner={owner}
+        value={wardrobeTarget}
+        disabled={busy}
+        onChange={setWardrobeTarget}
+      />
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"

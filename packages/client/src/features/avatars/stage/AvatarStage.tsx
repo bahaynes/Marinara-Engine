@@ -61,6 +61,9 @@ import {
   type StageAvatarSummary,
 } from "./avatar-stage-logic";
 import { useAvatarRenderer } from "./use-avatar-renderer";
+import { useWardrobeMeshPicks } from "./use-wardrobe-mesh-picks";
+import { resolveMeshAvatarConfigForWardrobe } from "./wardrobe-mesh-resolve";
+import type { WardrobePick } from "@marinara-engine/shared";
 
 /** Where avatars stand, matching the chat's saved sprite layout. */
 export interface AvatarStageLayout {
@@ -156,6 +159,7 @@ export function AvatarStage({
   const stageRef = useRef<HTMLDivElement>(null);
 
   const { data: summaries } = useAvatarModelList(participants.length > 0 && enabledAgentIds.length > 0);
+  const wardrobeMeshPicks = useWardrobeMeshPicks(chatId, participants);
   // Sprite-backed saved PNGTuber setups resolve pictures from their owner's sprite list.
   const spriteLists = useQueries({
     queries: participants.map(({ owner }) => ({
@@ -319,6 +323,7 @@ export function AvatarStage({
             key={`${ownerId}:${avatar.kind}`}
             avatar={avatar}
             savedConfig={configQueries[position]?.data}
+            wardrobePick={wardrobeMeshPicks.get(ownerId) ?? null}
             spriteSetup={spriteSetupFor(sprites)}
             sprites={isAvatar3dKind(avatar.kind) ? undefined : (sprites ?? null)}
             placementKey={key}
@@ -357,6 +362,7 @@ function avatarSizeClass(count: number) {
 function AvatarSlot({
   avatar,
   savedConfig,
+  wardrobePick,
   spriteSetup,
   sprites,
   placementKey,
@@ -378,6 +384,8 @@ function AvatarSlot({
   avatar: StageAvatar;
   /** The owner's avatar.json: undefined while loading, null when it has none. */
   savedConfig: AvatarConfig | null | undefined;
+  /** Active Wardrobe Form/Outfit pick for this owner in the current chat. */
+  wardrobePick: WardrobePick | null;
   /** The PNGTuber setup the owner's expression sprites make, used while none is saved. */
   spriteSetup: PngtuberAvatarData | null;
   /** The owner's sprites for a 2D avatar (null while loading); a mesh avatar falls back to them. Undefined for VRM. */
@@ -403,8 +411,8 @@ function AvatarSlot({
   const config = useMemo(() => {
     if (savedConfig === undefined) return null;
     const shownConfig = withSpriteAvatar({ ownerType, ownerId }, savedConfig, spriteSetup);
-    return shownConfig?.enabled ? shownConfig : null;
-  }, [ownerId, ownerType, savedConfig, spriteSetup]);
+    return shownConfig?.enabled ? resolveMeshAvatarConfigForWardrobe(shownConfig, wardrobePick) : null;
+  }, [ownerId, ownerType, savedConfig, spriteSetup, wardrobePick]);
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const resolveImage = useMemo(() => {
     if (!config || sprites === null) return null;

@@ -577,12 +577,17 @@ export interface PngtuberAvatarData {
   source: "sprites" | "pngtuber-plus" | "generated";
 }
 
-export interface MeshAvatarData {
+export interface MeshAvatarVariantData {
   /** The `.mavatar` archive, e.g. `mesh-avatar/model.mavatar`. */
   file: AvatarFilePath;
   /** Targets are mesh-avatar emotion tags or live expression names. */
   expressionMap: AvatarExpressionMap;
   source: "import" | "generated";
+}
+
+export interface MeshAvatarData extends MeshAvatarVariantData {
+  /** Optional `.mavatar` overrides keyed by Wardrobe item id (Form or Outfit). */
+  wardrobeVariants?: Record<string, MeshAvatarVariantData>;
 }
 
 /** What a VRM file says about itself, read at import and shown in setup. Values stay in the file's own
