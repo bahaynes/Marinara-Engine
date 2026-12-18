@@ -75,6 +75,11 @@ const ellipse = z.object(ellipseShape);
 const polygon = z.array(point).min(3);
 const polyline = z.array(point).min(2);
 const curve = z.array(finite).length(24);
+const nonnegative = finite.min(0);
+const wing = z
+  .object({ root: point, wrist: point, tip: point })
+  .refine(({ root, tip }) => root.some((value, index) => value !== tip[index]), "tip must differ from root")
+  .refine(({ root, wrist }) => root[0] !== wrist[0], "wrist must lie to one side of root");
 
 const rigSchema = z
   .object({
@@ -184,6 +189,23 @@ const rigSchema = z
         pinBand: band,
       })
       .optional(),
+    // Optional wings on their own layer (mesh-avatar-studio; played by this fork's mesh-avatar@0.7.2 patch).
+    wings: z
+      .object({
+        left: wing,
+        right: wing,
+        flap: nonnegative.optional(),
+        flapSpeed: positive.optional(),
+        stiffness: positive.optional(),
+        damping: positive.optional(),
+        inertia: nonnegative.optional(),
+        wind: nonnegative.optional(),
+        max: positive.max(45).optional(),
+        flex: unit.optional(),
+        breathFlap: nonnegative.optional(),
+      })
+      .refine(({ left, right }) => left.root[0] < right.root[0], "left.root must be left of right.root")
+      .optional(),
     mesh: z.object({
       baseCell: positiveInt,
       fine: z
@@ -194,6 +216,7 @@ const rigSchema = z
       eyeBallCell: positiveInt,
       eyeCell: positiveInt,
       spriteCell: positiveInt,
+      wingsCell: positiveInt.optional(),
     }),
     view: z
       .object({ padTop: finite, padSide: finite, gazeCenter: point.optional() })
@@ -317,7 +340,7 @@ function gridLines(start: number, length: number, cell: number, fine: FineBand, 
 /** Mesh points the player builds for this rig: the picture's grid (finer in the fine rectangle), each eye
  *  part, the hand, each hanging accessory and each drawn sprite. Stops counting once past the limit. */
 export function countMeshAvatarGridPoints(
-  rig: Pick<MeshAvatarRig, "image" | "mesh" | "hand" | "accessories">,
+  rig: Pick<MeshAvatarRig, "image" | "mesh" | "hand" | "accessories" | "wings">,
   rects: ReadonlyMap<string, Rect>,
   spriteRects: ReadonlyMap<string, Rect>,
 ): number {
@@ -331,6 +354,7 @@ export function countMeshAvatarGridPoints(
       })),
     ),
     ...(rig.hand ? [{ rect: rects.get("hand"), cell: mesh.handCell }] : []),
+    ...(rig.wings ? [{ rect: rects.get("wings"), cell: mesh.wingsCell ?? 12 }] : []),
     ...(rig.accessories ?? []).map((accessory) => ({ rect: rects.get(accessory.name), cell: mesh.tasselCell })),
     ...[...spriteRects.values()].map((rect) => ({ rect, cell: mesh.spriteCell })),
   ];
@@ -433,6 +457,7 @@ function readCheckedArchive(
   const required = [
     ...[0, 1].flatMap((eye) => EYE_PARTS.map((part) => `eye${eye}_${part}`)),
     ...(rig.hand ? ["hand"] : []),
+    ...(rig.wings ? ["wings"] : []),
     ...accessories,
   ];
   const missingLayer = required.find((name) => !rects.has(name));
@@ -455,6 +480,8 @@ function readCheckedArchive(
   files.set("built/layers.json", layersFile.bytes);
 
   const pictures = ["built/base.png", "built/hairmask.png", ...[...rects.keys()].map((name) => `built/${name}.png`)];
+  // With wings the player draws this base, without them in it, and refuses to open the avatar when it is missing.
+  if (rig.wings) pictures.push("built/base_wings.png");
   const sprites = new Set<string>();
   let spriteRects = new Map<string, Rect>();
   const spritesEntry = entries.get("built/sprites/sprites.json");
