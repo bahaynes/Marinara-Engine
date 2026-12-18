@@ -198,7 +198,7 @@ overrides:
 
 patchedDependencies:
   deepmerge@4.3.1: 6241e75cd0ebdeefbe93564d0f9a0da153bc6608add12970bd3c390910e7e4f4
-  mesh-avatar@0.7.2: b3bf8c7c72037456a49791d092763abf50e7f956004ab8cb0272a9af7496ce1a
+  mesh-avatar@0.7.2: 963ddebee2750aa74ce686d2243f4fdc5cefe01148b332967a7b712be4140c8e
   onnxruntime-node@1.30.0: 14ed7e6afb8fd6dd382042cd3bda0597d7de7a21c2a92dc5715b535ee218cd68
   thread-stream@4.2.0: cea0735510beca9b1e062087ceb84508e2412d4ec9a4f91626659504edd02475
   zod@3.25.76: c756cf4c9bc01a64b408a12fe3e9b534b9d61bf6c67fef946f163e05dfc27e56
@@ -272,7 +272,7 @@ importers:
         version: 1.82.0(@types/react@19.3.3)(react@19.3.1)
       mesh-avatar:
         specifier: 0.7.2
-        version: 0.7.2(patch_hash=b3bf8c7c72037456a49791d092763abf50e7f956004ab8cb0272a9af7496ce1a)
+        version: 0.7.2(patch_hash=963ddebee2750aa74ce686d2243f4fdc5cefe01148b332967a7b712be4140c8e)
       mmd-parser:
         specifier: 1.1.4
         version: 1.1.4
@@ -8041,7 +8041,7 @@ snapshots:
 
   merge-descriptors@2.0.0: {}
 
-  mesh-avatar@0.7.2(patch_hash=b3bf8c7c72037456a49791d092763abf50e7f956004ab8cb0272a9af7496ce1a):
+  mesh-avatar@0.7.2(patch_hash=963ddebee2750aa74ce686d2243f4fdc5cefe01148b332967a7b712be4140c8e):
     dependencies:
       fflate: 0.8.3
 

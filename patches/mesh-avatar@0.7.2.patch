@@ -1,8 +1,107 @@
 diff --git a/dist/index.js b/dist/index.js
-index cbf944c..90fd6c4 100644
+index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c0174a01a 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1,3 +1,304 @@
+@@ -1,3 +1,403 @@
++// mesh-avatar wings (ported by mesh-avatar-studio homeserver/marinara/port-wings.py)
++const MA_WINGS = (() => {
++/** @type {Readonly<import('../rig/types').WingsTuning>} */
++const WINGS_DEFAULTS = Object.freeze({
++  flap: 3, flapSpeed: 0.35, stiffness: 1, damping: 1, inertia: 1, wind: 0.15, max: 15, flex: 0.45, breathFlap: 2.5,
++});
++
++// Inner wing and outer wing (beyond the wrist): natural frequency (Hz) and damping ratio of each joint's spring,
++// and how fast the measured body acceleration is smoothed (1/s)
++const FREQ = [1.1, 0.8], ZETA = [0.45, 0.35], SMOOTH = 8;
++const DEG = Math.PI / 180;
++const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
++const turn = (p, o, a) => {
++  const c = Math.cos(a), s = Math.sin(a), x = p[0] - o[0], y = p[1] - o[1];
++  return [o[0] + x * c - y * s, o[1] + x * s + y * c];
++};
++
++/** Optional wings layer (rig.wings), drawn behind everything else. Each wing hangs on the body at its root and has
++ * two sprung joints, root and wrist. The head's transforms never reach it.
++ * @param {ReturnType<import('./rig.js').createRig>} engine
++ * @param {import('../rig/types').Rig} rig */
++function createWings(engine, rig) {
++  const cfg = rig.wings;
++  if (!cfg) return null;
++  const T = { ...WINGS_DEFAULTS, ...cfg };
++  const middle = (cfg.left.root[0] + cfg.right.root[0]) / 2;
++  const wings = [cfg.left, cfg.right].map((w, i) => ({
++    ...w, sign: i ? -1 : 1, // lifting turns the image-left wing clockwise and the image-right one the other way
++    length: Math.max(1, Math.hypot(w.tip[0] - w.root[0], w.tip[1] - w.root[1])),
++    reach: Math.max(1, Math.abs(w.wrist[0] - w.root[0])),
++    th: [0, 0], v: [0, 0], at: null, vel: [0, 0], acc: [0, 0], frame: null,
++  }));
++  let mesh = null, side = [], outer = [], time = 0;
++
++  // The body carries a wing as one rigid piece: where its root goes, and how far it is rolled there.
++  function carried(w, P) {
++    const move = p => { const q = [...p]; engine.applyBody(q, w.root[1], P); return q; };
++    const at = move(w.root), up = move([w.root[0], w.root[1] - 100]);
++    return { at, roll: Math.atan2(up[0] - at[0], at[1] - up[1]) };
++  }
++
++  return {
++    /** @param {{ rest: ArrayLike<number>, pos: number[] | Float32Array }} m the wings layer's mesh */
++    attach(m) {
++      mesh = m; side = []; outer = [];
++      for (let i = 0; i < m.rest.length; i += 2) {
++        const k = m.rest[i] < middle ? 0 : 1, w = wings[k];
++        side.push(k);
++        // the outer wing is what lies outwards of the wrist; it takes over gradually so no feather creases
++        outer.push(sstep(0.35, 1.5, Math.abs(m.rest[i] - w.root[0]) / w.reach));
++      }
++    },
++    step(P, dt) {
++      const sub = Math.max(1, Math.ceil(dt * 240)), h = dt / sub;
++      wings.forEach((w, i) => {
++        const F = w.frame = carried(w, P);
++        if (!w.at) w.at = [...F.at];
++        if (dt <= 0) return;
++        const k = 1 - Math.exp(-dt * SMOOTH);
++        for (const a of [0, 1]) {
++          const vel = (F.at[a] - w.at[a]) / dt, before = w.vel[a];
++          w.vel[a] += (vel - before) * k;
++          w.acc[a] += ((w.vel[a] - before) / dt - w.acc[a]) * k;
++          w.at[a] = F.at[a];
++        }
++        // the body moving sideways leaves both tips behind; moving up presses the wings down
++        const push = (w.acc[0] + w.sign * w.acc[1]) / w.length * T.inertia;
++        for (let n = 0; n < sub; n++) {
++          const t = time + n * h;
++          const lift = T.flap * Math.sin(2 * Math.PI * T.flapSpeed * t - i * 0.35) + T.breathFlap * (P.breath ?? 0)
++            + T.wind * (Math.sin(t * 2.3 + i * 1.9) + 0.6 * Math.sin(t * 3.7 + i * 2.6));
++          const goal = w.sign * lift * DEG;
++          for (const j of [0, 1]) {
++            const f = 2 * Math.PI * FREQ[j] * Math.sqrt(T.stiffness);
++            const to = j ? w.th[0] * T.flex : goal;
++            w.v[j] += (f * f * (to - w.th[j]) - 2 * ZETA[j] * T.damping * f * w.v[j] + push * (j ? T.flex : 1)) * h;
++            w.th[j] += w.v[j] * h;
++          }
++        }
++      });
++      time += dt;
++    },
++    deform() {
++      const max = T.max * DEG, soft = a => max * Math.tanh(a / max);
++      const bones = wings.map(w => ({ w, inner: soft(w.th[0]), bend: soft(w.th[1]) }));
++      const r = mesh.rest, o = mesh.pos;
++      for (let i = 0; i < side.length; i++) {
++        const { w, inner, bend } = bones[side[i]];
++        let p = turn([r[i * 2], r[i * 2 + 1]], w.wrist, bend * outer[i]);
++        p = turn(p, w.root, inner + w.frame.roll);
++        o[i * 2] = p[0] - w.root[0] + w.frame.at[0];
++        o[i * 2 + 1] = p[1] - w.root[1] + w.frame.at[1];
++      }
++    },
++  };
++}
++return { createWings };
++})();
++
 +// mesh-avatar head25d (ported by mesh-avatar-studio homeserver/marinara/port-head25d.py)
 +const MA_H25D = (() => {
 +// Optional 2.5D head (built/head25d/): the head's parts as flat meshes whose vertices carry a depth measured from
@@ -307,7 +406,7 @@ index cbf944c..90fd6c4 100644
  /*! fflate
  MIT License
  
-@@ -614,7 +915,7 @@ function tr(e) {
+@@ -614,7 +1014,7 @@ function tr(e) {
    function $(M, E, O, L) {
      const U = (M - h.cx) / h.rx, V = (E - h.cy) / h.ry, F = 1 - U * U - V * V;
      if (F <= 0) return [0, 0];
@@ -316,7 +415,7 @@ index cbf944c..90fd6c4 100644
      return [O * h.shiftX * C, -L * h.shiftY * C];
    }
    function Y(M, E, O, L) {
-@@ -651,7 +952,7 @@ function tr(e) {
+@@ -651,7 +1051,7 @@ function tr(e) {
        F[1] += (M - e.face.brow.cx) * Math.sin(oe);
      }
      F[1] += L.mouthOpen * 3.5 * O.jaw;
@@ -325,7 +424,7 @@ index cbf944c..90fd6c4 100644
      if (F[0] += G * (8 * O.nose + 5 * O.mouth) + (M - e.face.eyeA.cx) * 0.12 * G * O.eyeA - (M - e.face.eyeB.cx) * 0.12 * G * O.eyeB - G * 9 * O.earR + G * 4 * O.earL - G * 10 * (O.bunL + O.bunR), F[1] -= ee * (6 * O.nose + 3 * O.mouth), F[1] += (E - e.face.eyeA.cy) * -0.06 * Math.abs(ee) * O.eyeA + (E - e.face.eyeB.cy) * -0.06 * Math.abs(ee) * O.eyeB, D(F, O.head, L, O.turn), T(F, E, L, O.chest, O.breath, O.shoulder, O.legs), w && O.arms.some((oe) => oe.arm > 0)) {
        const oe = [
          L.angleX,
-@@ -1007,7 +1308,7 @@ function dr(e, t) {
+@@ -1007,7 +1407,7 @@ function dr(e, t) {
      vec2 r = p - uMouth.xy;
      float s = dot(r, d) / uMouth.w, t = dot(r, n);
      float form = uMouthState.y;                       // -1 wide "i" .. +1 round "o"
@@ -334,7 +433,7 @@ index cbf944c..90fd6c4 100644
      float k = 1.0 - (s / wf) * (s / wf);
      if (k <= 0.0) return base;
      float line = uMouthState.z * (1.0 - s * s);
-@@ -1175,7 +1476,7 @@ function dr(e, t) {
+@@ -1175,7 +1575,7 @@ function dr(e, t) {
          w.deleteTexture(s.tex), s.normal && w.deleteTexture(s.normal), s.headBuf && w.deleteBuffer(s.headBuf), w.deleteVertexArray(s.vao);
          for (const g of [s.posBuf, s.uvBuf, s.triBuf, s.lineBuf]) w.deleteBuffer(g);
        }
@@ -343,7 +442,7 @@ index cbf944c..90fd6c4 100644
      }
      setLighting(w) {
        if (this.lighting = lr({ ...et, ...w }) ?? et, !this.lighting.enabled) return;
-@@ -1210,7 +1511,7 @@ function dr(e, t) {
+@@ -1210,7 +1610,7 @@ function dr(e, t) {
        s.uniform2fv(b.u.uScale, this.scale), s.uniform2fv(b.u.uOffset, this.offset), s.uniform1i(b.u.uTex, 0), s.uniform4fv(b.u.uEyeBox, r.flatMap((A) => [A.x0, A.x1, 0, 0])), s.uniform1fv(b.u.uEyeTop, r.flatMap((A) => A.top)), s.uniform1fv(b.u.uEyeBot, r.flatMap((A) => A.bot)), s.uniform4fv(b.u.uEyeState, w.eyes), s.uniform4f(b.u.uMouth, o.cx, o.cy, o.angle, o.halfLen), s.uniform4f(b.u.uMouthState, w.mouthOpen, w.mouthForm, o.bow, 0), s.uniform4f(b.u.uCheeks, a[0][0], a[0][1], a[1][0], a[1][1]), s.uniform1f(b.u.uCheek, w.cheek), s.activeTexture(s.TEXTURE0);
        for (const A of this.layers)
          !A.visible || A.overlay || this.drawLayer(A, A.alpha ?? 1);
@@ -352,7 +451,7 @@ index cbf944c..90fd6c4 100644
          const A = this.line;
          s.useProgram(A.prog), s.uniform2fv(A.u.uScale, this.scale), s.uniform2fv(A.u.uOffset, this.offset);
          for (const R of this.layers)
-@@ -1718,7 +2019,9 @@ function Ar(e, t) {
+@@ -1718,7 +2118,9 @@ function Ar(e, t) {
          return { eyes: te, mouth: Z, mouthDrawn: j && (!M || !!E) };
        },
        /** Whether each eye has the closed and half-closed drawings, so the layered eye stays open. */
@@ -363,10 +462,14 @@ index cbf944c..90fd6c4 100644
      };
    }
    return { createSprites: x, mouthShape: d, eyeSprite: p };
-@@ -2670,6 +2973,15 @@ async function Gr(e, t) {
+@@ -2668,25 +3070,39 @@ async function Gr(e, t) {
+       return t.assets[S];
+     }
      return `${x}${S}${k === void 0 ? "" : `?b=${k}`}`;
-   }, A = await $t(b("layers.json")), N = [s.length ? "base_cloth" : "base", ...n.hand ? ["hand"] : [], ...f.map((S) => S.name), ...s.map((S) => `cloth_${S.name}`), ...[0, 1].flatMap((S) => Mn.map((k) => `eye${S}_${k}`)), "hairmask"], $ = Object.fromEntries(await Promise.all(N.map(async (S) => [S, await Yt(b(`${S}.png`, A.build))])));
-   s.length && ($.base = $.base_cloth);
+-  }, A = await $t(b("layers.json")), N = [s.length ? "base_cloth" : "base", ...n.hand ? ["hand"] : [], ...f.map((S) => S.name), ...s.map((S) => `cloth_${S.name}`), ...[0, 1].flatMap((S) => Mn.map((k) => `eye${S}_${k}`)), "hairmask"], $ = Object.fromEntries(await Promise.all(N.map(async (S) => [S, await Yt(b(`${S}.png`, A.build))])));
+-  s.length && ($.base = $.base_cloth);
++  }, A = await $t(b("layers.json")), WG = MA_WINGS.createWings(r, n), N = [WG ? "base_wings" : s.length ? "base_cloth" : "base", ...WG ? ["wings"] : [], ...n.hand ? ["hand"] : [], ...f.map((S) => S.name), ...s.map((S) => `cloth_${S.name}`), ...[0, 1].flatMap((S) => Mn.map((k) => `eye${S}_${k}`)), "hairmask"], $ = Object.fromEntries(await Promise.all(N.map(async (S) => [S, await Yt(b(`${S}.png`, A.build))])));
++  $.base = $[N[0]];
 +  let H25 = null;
 +  if (t.head25d !== !1 && !s.length && (!t.assets || t.assets["head25d/head25d.json"])) try {
 +    const d25 = MA_H25D.parseHead25d(await $t(b("head25d/head25d.json")));
@@ -379,7 +482,14 @@ index cbf944c..90fd6c4 100644
    const Y = $n($.hairmask, 0), D = (S, k) => Y[Math.min(o.h - 1, Math.max(0, Math.round(k))) * o.w + Math.min(o.w - 1, Math.max(0, Math.round(S)))] / 255, T = new h(e, { padTop: t.padTop ?? n.view.padTop, padSide: t.padSide ?? n.view.padSide, fit: t.fit }), _ = { base: [0, 0, o.w, o.h], ...A.layers }, z = new w(), X = (S) => {
      const k = `cloth_${S.name}`, P = p(_[k], n.mesh.clothCell ?? 8, Ze($[k]), $[k].width);
      z.attach(S.name, P), T.addLayer(k, $[k], P);
-@@ -2680,13 +2992,14 @@ async function Gr(e, t) {
+   };
++  if (WG) {
++    const wm = p(_.wings, n.mesh.wingsCell ?? 12, Ze($.wings), $.wings.width);
++    WG.attach(wm), T.addLayer("wings", $.wings, wm);
++  }
+   s.filter((S) => S.behind).forEach(X);
+   const j = p(_.base, n.mesh.baseCell, Ze($.base), $.base.width, n.mesh.fine), H = [];
+   for (let S = 0; S < j.rest.length / 2; S++) {
      const k = j.rest[S * 2], P = j.rest[S * 2 + 1];
      H.push(i(k, P, D(k, P)));
    }
@@ -395,7 +505,7 @@ index cbf944c..90fd6c4 100644
        I.push({ e: S, eye: k, part: P, mesh: ie, W: de, layer: we });
      }
    });
-@@ -2699,6 +3012,11 @@ async function Gr(e, t) {
+@@ -2699,6 +3115,11 @@ async function Gr(e, t) {
    } catch (S) {
      console.warn("eye / mouth sprites not loaded:", S);
    }
@@ -407,7 +517,7 @@ index cbf944c..90fd6c4 100644
    s.filter((S) => !S.behind).forEach(X);
    let Q = null;
    try {
-@@ -2727,7 +3045,7 @@ async function Gr(e, t) {
+@@ -2727,7 +3148,7 @@ async function Gr(e, t) {
        const de = Z * (M[ae] ?? 1);
        k[ae] = de === 1 ? ie : (k[ae] ?? 0) + (ie - (k[ae] ?? 0)) * de;
      }
@@ -416,7 +526,7 @@ index cbf944c..90fd6c4 100644
      const P = O.apply(k, S);
      return E = P, P;
    }
-@@ -2747,6 +3065,7 @@ async function Gr(e, t) {
+@@ -2747,13 +3168,15 @@ async function Gr(e, t) {
      }
      const we = ne?.update(k, P, S, Er(O.name, W.mode === "manual" ? null : W.expr));
      if (we) for (const K of I) we.eyes[K.eye] && (K.layer.alpha = 0);
@@ -424,15 +534,33 @@ index cbf944c..90fd6c4 100644
      Q?.update(k, P, u, L);
      const Ae = B.pos, Ue = B.rest, ve = l(k);
      for (let K = 0; K < q.length; K++)
-@@ -2754,6 +3073,7 @@ async function Gr(e, t) {
-     re.chains.forEach((K, he) => Wr(K, J[he].mesh)), s.length && (z.step(k, S, P), z.deform());
+       c(Ue[K * 2], Ue[K * 2 + 1], q[K], k, ve, L), Ae[K * 2] = L[0], Ae[K * 2 + 1] = L[1];
+-    re.chains.forEach((K, he) => Wr(K, J[he].mesh)), s.length && (z.step(k, S, P), z.deform());
++    re.chains.forEach((K, he) => Wr(K, J[he].mesh)), WG && (WG.step(k, S), WG.deform()), s.length && (z.step(k, S, P), z.deform());
      const ce = n.view.irisTravel ?? 7;
      T.draw({
 +      ...T.head25d && { head25d: T.head25d.pose(k) },
        angleX: k.angleX,
        angleY: k.angleY,
        angleZ: k.angleZ,
-@@ -3762,7 +4082,7 @@ function Dt(e) {
+@@ -2981,7 +3404,7 @@ function In(e) {
+     const f = Ln(y);
+     t.push(...f.map((h) => `rig.json: ${h}`)), f.length || (v = y);
+   }
+-  o("built/base.png"), o("built/hairmask.png"), v?.cloth?.length && o("built/base_cloth.png");
++  o("built/base.png"), o("built/hairmask.png"), v?.cloth?.length && o("built/base_cloth.png"), v?.wings && o("built/base_wings.png");
+   const m = n("built/layers.json");
+   if (m && r(m, "built/layers.json")) {
+     i(m, "built/layers.json");
+@@ -3735,6 +4158,7 @@ function Zn(e, t, n, r) {
+     "base.png",
+     "hairmask.png",
+     ...r?.cloth?.length ? ["base_cloth.png"] : [],
++    ...r?.wings ? ["base_wings.png"] : [],
+     ...Object.keys(e?.layers ?? {}).map((o) => `${o}.png`),
+     ...t ? ["sprites/sprites.json", ...Object.keys(t.layers ?? {}).map((o) => `sprites/${o}.png`)] : [],
+     // malformed entries are left to validateAvatarFiles, which reports them
+@@ -3762,7 +4186,7 @@ function Dt(e) {
      u.splice(0).forEach((v) => URL.revokeObjectURL(v));
    };
    try {
