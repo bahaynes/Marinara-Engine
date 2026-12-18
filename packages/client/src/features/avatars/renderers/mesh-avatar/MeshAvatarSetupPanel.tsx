@@ -14,6 +14,7 @@ import { MESH_AVATAR_EMOTION_TAGS, MESH_AVATAR_EXTRA_EXPRESSIONS } from "./mesh-
 import { Spinner } from "../../../../components/ui/Spinner";
 import { Select } from "../../../../components/ui/Select";
 import { pickFiles } from "../../../../lib/pick-files";
+import { MeshAvatarWardrobeVariants } from "./MeshAvatarWardrobeVariants";
 
 const EXTRA_LOOK_KEYS: Readonly<Record<(typeof MESH_AVATAR_EXTRA_EXPRESSIONS)[number], string>> = {
   smile: "avatars.meshAvatar.lookSmile",
@@ -151,6 +152,8 @@ export function MeshAvatarSetupPanel({ owner, config, onChanged }: AvatarKindSet
           </ul>
         </div>
       )}
+
+      <MeshAvatarWardrobeVariants owner={owner} config={config} onChanged={onChanged} />
     </SettingsSection>
   );
 }

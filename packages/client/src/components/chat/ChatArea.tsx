@@ -2580,6 +2580,8 @@ const LocalChatArea = memo(function LocalChatArea({
       editing: spriteArrangeMode,
       onPlacementChange: handleSpritePlacementChange,
       onShownChange: handleStageAvatarsChange,
+      wardrobeSpriteLinks: spriteWardrobeLinks,
+      wardrobeLoadingIds: spriteWardrobeLoadingIds,
     }),
     [
       avatarFramings,
@@ -2589,6 +2591,8 @@ const LocalChatArea = memo(function LocalChatArea({
       spriteArrangeMode,
       spriteCharacterVisualSettings,
       spritePlacements,
+      spriteWardrobeLinks,
+      spriteWardrobeLoadingIds,
     ],
   );
 

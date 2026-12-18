@@ -35,6 +35,7 @@ import { mmdTextureMime } from "../services/avatars/formats/mmd.js";
 import {
   AVATAR_IMPORT_MAX_BYTES,
   AvatarStorageError,
+  cleanupAvatarKindFiles,
   listAvatarOwners,
   openAvatarFile,
   readAvatarConfig,
@@ -44,6 +45,7 @@ import {
   saveExtractedAvatar,
   updateAvatarConfig,
 } from "../services/avatars/storage.js";
+import { withoutMeshWardrobeVariant } from "../services/avatars/wardrobe-mesh-variants.js";
 import { withCardLock } from "../services/storage/card-library-folders.js";
 import { createCharactersStorage } from "../services/storage/characters.storage.js";
 import { sendValidatedMediaFile, validateImageAssetFile } from "../utils/media-file-security.js";
@@ -247,6 +249,35 @@ export async function avatarModelsRoutes(app: FastifyInstance) {
     },
   );
 
+  app.delete<{ Params: OwnerParams & { itemId: string } }>(
+    "/:ownerType/:ownerId/kinds/mesh-avatar/wardrobe/:itemId",
+    routeOptions,
+    async (req, reply) => {
+      const owner = parseOwner(req.params);
+      if (!owner) return reply.status(400).send({ error: "Invalid character or persona" });
+      const itemId = req.params.itemId.trim();
+      if (!itemId) return reply.status(400).send({ error: "Invalid Wardrobe item id" });
+      try {
+        const config = await withCardLock(owner.ownerId, async () => {
+          if (await ownerMovedAway(owner)) return undefined;
+          let changed = false;
+          const next = await updateAvatarConfig(owner, (current) => {
+            if (!current) throw new AvatarStorageError(404, "No avatar configured.");
+            const result = withoutMeshWardrobeVariant(current, itemId);
+            changed = result.changed;
+            return result.config;
+          });
+          if (changed) await cleanupAvatarKindFiles(owner, "mesh-avatar");
+          return next;
+        });
+        if (config === undefined) return notFound(reply, "Character or persona not found");
+        return config;
+      } catch (error) {
+        return sendStorageError(reply, error);
+      }
+    },
+  );
+
   app.post<{ Params: OwnerParams }>("/:ownerType/:ownerId/import", routeOptions, async (req, reply) => {
     const owner = parseOwner(req.params);
     if (!owner) return reply.status(400).send({ error: "Invalid character or persona" });
@@ -256,6 +287,7 @@ export async function avatarModelsRoutes(app: FastifyInstance) {
     const data = await req.file({ limits: { fileSize: AVATAR_IMPORT_MAX_BYTES, files: 1 } });
     if (!data) return reply.status(400).send({ error: "No file uploaded" });
     const requestedKind = readMultipartField(data.fields, "kind");
+    const wardrobeItemId = readMultipartField(data.fields, "wardrobeItemId") || undefined;
     if (requestedKind && !isAvatarKind(requestedKind)) {
       data.file.resume();
       return reply.status(400).send({ error: "Unknown avatar kind" });
@@ -299,12 +331,16 @@ export async function avatarModelsRoutes(app: FastifyInstance) {
       // Under the card lock, so a Move can't rename the owner's folder away while the import writes it.
       const result = await withCardLock(owner.ownerId, async () => {
         if (!(await ownerExists(owner))) return null;
-        const saved = await saveExtractedAvatar(owner, async () => {
-          const extracted = await importer.extract(validated, input);
-          if (extracted.kind !== importer.kind)
-            throw new AvatarImportError("invalid-file", "This file couldn't be read.");
-          return extracted;
-        });
+        const saved = await saveExtractedAvatar(
+          owner,
+          async () => {
+            const extracted = await importer.extract(validated, input);
+            if (extracted.kind !== importer.kind)
+              throw new AvatarImportError("invalid-file", "This file couldn't be read.");
+            return extracted;
+          },
+          wardrobeItemId ? { wardrobeItemId } : undefined,
+        );
         // Still under the lock: a Move right after must not make this look like a deleted owner.
         return (await ownerGoneAfterWrite(owner)) ? null : saved;
       });

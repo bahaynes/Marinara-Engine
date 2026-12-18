@@ -105,7 +105,7 @@ const pngtuberAvatarDataSchema = z
   })
   .strict();
 
-const meshAvatarDataSchema = z
+const meshAvatarVariantSchema = z
   .object({
     file: avatarFilePathSchema.refine(
       (path) => path.startsWith("mesh-avatar/"),
@@ -113,6 +113,12 @@ const meshAvatarDataSchema = z
     ),
     expressionMap: avatarExpressionMapSchema,
     source: z.enum(["import", "generated"]),
+  })
+  .strict();
+
+const meshAvatarDataSchema = meshAvatarVariantSchema
+  .extend({
+    wardrobeVariants: z.record(z.string().trim().min(1).max(128), meshAvatarVariantSchema).optional(),
   })
   .strict();
 

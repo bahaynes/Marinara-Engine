@@ -2382,7 +2382,15 @@ interface GameSurfaceProps {
   /** Where avatars stand, their size and framing, and Arrange mode: the chat's layout, which Chat Settings edits. */
   avatarStage: Pick<
     ComponentProps<typeof AvatarStage>,
-    "placements" | "characterVisualSettings" | "scale" | "framings" | "editing" | "onPlacementChange" | "onShownChange"
+    | "placements"
+    | "characterVisualSettings"
+    | "scale"
+    | "framings"
+    | "editing"
+    | "onPlacementChange"
+    | "onShownChange"
+    | "wardrobeSpriteLinks"
+    | "wardrobeLoadingIds"
   >;
 }
 

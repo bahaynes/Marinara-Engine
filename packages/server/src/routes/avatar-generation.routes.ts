@@ -74,7 +74,13 @@ const pngtuberSaveBodySchema = z
   })
   .strict();
 
-const meshSaveBodySchema = z.object({ owner: avatarOwnerRefSchema, archive: z.string().min(1) }).strict();
+const meshSaveBodySchema = z
+  .object({
+    owner: avatarOwnerRefSchema,
+    archive: z.string().min(1),
+    wardrobeItemId: z.string().trim().min(1).max(128).optional(),
+  })
+  .strict();
 
 const cancelBodySchema = z.object({ owner: avatarOwnerRefSchema, kind: z.enum(["pngtuber", "mesh-avatar"]) }).strict();
 

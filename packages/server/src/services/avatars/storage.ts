@@ -33,6 +33,7 @@ import {
 import { logger } from "../../lib/logger.js";
 import { isMissing } from "../../platform/folder-file-store.js";
 import { openMediaStore } from "../../platform/media-store.js";
+import { mergeMeshAvatarData, meshAvatarFilePaths } from "./wardrobe-mesh-variants.js";
 
 const avatarModels = openMediaStore("avatarModels");
 export const AVATAR_MODELS_DIR = avatarModels.root;
@@ -178,7 +179,7 @@ export function avatarKindFilePaths<K extends AvatarKind>(kind: K, data: AvatarK
       ),
     );
   }
-  if (kind === "mesh-avatar") return [(data as AvatarKindDataMap["mesh-avatar"]).file];
+  if (kind === "mesh-avatar") return meshAvatarFilePaths(data as AvatarKindDataMap["mesh-avatar"]);
   if (kind === "mmd") {
     const mmd = data as AvatarKindDataMap["mmd"];
     return [
@@ -325,11 +326,26 @@ export async function listAvatarOwners(): Promise<AvatarOwnerSummary[]> {
   return summaries.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
+/** Remove any files in `kind`'s folder not referenced by the stored `avatar.json`. */
+export async function cleanupAvatarKindFiles(owner: AvatarOwnerRef, kind: AvatarKind): Promise<void> {
+  const checked = checkedOwner(owner);
+  await withOwnerLock(checked, async () => {
+    const current = await readConfigUnlocked(checked);
+    const data = current?.kinds[kind];
+    await removeUnreferencedFiles(
+      checked,
+      kind,
+      data ? avatarKindFilePaths(kind, data as AvatarKindDataMap[typeof kind]) : [],
+    );
+  });
+}
+
 /** Store an import or a generation result: write its files, set its kind data, make it the active kind
  *  when none is set, and remove files of that kind the new data no longer names. */
 export async function saveExtractedAvatar(
   owner: AvatarOwnerRef,
   extraction: AvatarExtractedImport | (() => Promise<AvatarExtractedImport>),
+  options?: { wardrobeItemId?: string },
 ): Promise<AvatarImportResult> {
   const checked = checkedOwner(owner);
   return withOwnerLock(checked, async () => {
@@ -346,13 +362,26 @@ export async function saveExtractedAvatar(
     const current = await readConfigUnlocked(checked);
     const now = new Date().toISOString();
     const base = current ?? createAvatarConfig(checked, now);
+    let nextKindData = extracted.data;
+    if (kind === "mesh-avatar") {
+      try {
+        nextKindData = mergeMeshAvatarData(
+          current?.kinds["mesh-avatar"],
+          extracted.data as AvatarKindDataMap["mesh-avatar"],
+          options?.wardrobeItemId,
+        );
+      } catch (error) {
+        if (error instanceof RangeError) throw new AvatarStorageError(400, error.message);
+        throw error;
+      }
+    }
     // Checked before any file is written, so a refused save never replaces a file the stored avatar uses.
     const config = await validatedConfig(
       checked,
       {
         ...base,
         activeKind: base.activeKind ?? kind,
-        kinds: { ...base.kinds, [kind]: extracted.data },
+        kinds: { ...base.kinds, [kind]: nextKindData },
         updatedAt: now,
       },
       current,

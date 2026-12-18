@@ -401,7 +401,15 @@ export function useSavePngtuberVariants(owner: AvatarOwnerRef) {
 export function useSaveMeshRig(owner: AvatarOwnerRef) {
   const changed = useAvatarModelChanged(owner);
   return useMutation({
-    mutationFn: (archive: string) => api.post<AvatarGenerationResponse>(`${PREFIX}/mesh-rig/save`, { owner, archive }),
+    mutationFn: (input: string | { archive: string; wardrobeItemId?: string }) => {
+      const { archive, wardrobeItemId } =
+        typeof input === "string" ? { archive: input, wardrobeItemId: undefined } : input;
+      return api.post<AvatarGenerationResponse>(`${PREFIX}/mesh-rig/save`, {
+        owner,
+        archive,
+        ...(wardrobeItemId ? { wardrobeItemId } : {}),
+      });
+    },
     onSuccess: (response) => changed(response.config),
   });
 }
