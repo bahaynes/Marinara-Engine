@@ -10,7 +10,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # Regressions that build throwaway fixture repos would inherit it and commit into,
 # re-init (core.bare=true), and re-config this repo instead of their temp dir.
 for var in $(git rev-parse --local-env-vars); do unset "$var"; done
-# A tree that already passed (here or in bah-nixos's nightly marinara-rebase job) isn't run twice: a
+# A tree that already passed (here or in the nightly scripts/marinara-rebase.py run) isn't run twice: a
 # force-push of a rebase the nightly validated skips straight through. Only a clean working tree
 # counts, since the suite runs on the files on disk, not on the pushed commit.
 validated="${XDG_CACHE_HOME:-$HOME/.cache}/marinara-rebase/validated-trees"
