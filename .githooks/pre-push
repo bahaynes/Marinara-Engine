@@ -19,8 +19,16 @@ if [ -z "$(git status --porcelain --untracked-files=no)" ] && grep -qx "$tree" "
   echo "[pre-push] tree $tree already passed check + regression; skipping."
   exit 0
 fi
+# One suite at a time on this machine (the nightly and a bare `pnpm regression` take the same lock). fd 9 is closed for
+# the commands, so nothing they leave running keeps the lock.
+lock="$(dirname "$validated")/suite.lock"
+if command -v flock >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$lock")" && exec 9>"$lock" || exit 1
+  flock -n 9 || { echo "[pre-push] Another suite is running; waiting for it."; flock 9; }
+  export MARINARA_SUITE_LOCKED=1
+fi
 # MARINARA_REGRESSION_CONCURRENCY sets the regression workers (default: at most 8, see scripts/run-regressions.mjs).
-pnpm check && pnpm regression -- ${MARINARA_REGRESSION_CONCURRENCY:+--concurrency "$MARINARA_REGRESSION_CONCURRENCY"} || exit 1
+{ pnpm check && pnpm regression -- ${MARINARA_REGRESSION_CONCURRENCY:+--concurrency "$MARINARA_REGRESSION_CONCURRENCY"}; } 9>&- || exit 1
 if [ -z "$(git status --porcelain --untracked-files=no)" ]; then
   mkdir -p "$(dirname "$validated")" && echo "$tree" >> "$validated"
 fi

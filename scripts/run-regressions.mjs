@@ -505,6 +505,24 @@ export function queueItems(files, isolated) {
 
 const itemWeight = (item) => (Array.isArray(item) ? item.reduce((sum, file) => sum + regressionMs(file), 0) : regressionMs(item));
 
+// custom-mods: one full suite at a time on this machine; two at once starve each other into timeouts. The pre-push hook
+// and the nightly rebase hold the same lock around check + regression and set MARINARA_SUITE_LOCKED. `flock` holds it for
+// this process and lets go however it ends; without flock (macOS, Windows) the run goes ahead unlocked.
+export async function lockSuite(file = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'marinara-rebase', 'suite.lock')) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const holder = spawn('flock', [file, 'sh', '-c', 'echo locked; exec cat'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  activeChildren.set(holder, undefined);
+  const waiting = setTimeout(() => process.stdout.write('[runner] Another full suite is running; waiting for it.\n'), 1_000);
+  await new Promise((resolve) => {
+    holder.stdout.once('data', resolve);
+    holder.once('error', resolve);
+    holder.once('close', resolve);
+  });
+  clearTimeout(waiting);
+  releaseActiveChild(holder);
+  return () => holder.stdin.end();
+}
+
 async function main() {
   for (const signal of process.platform === 'win32' ? ['SIGINT', 'SIGTERM', 'SIGBREAK'] : ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => handleRunnerSignal(signal));
@@ -526,6 +544,17 @@ async function main() {
     return;
   }
 
+  const fullRun = filters.length === 0 && !shard;
+  const unlock = fullRun && !process.env.MARINARA_SUITE_LOCKED ? await lockSuite() : () => {};
+  if (interruption) return;
+  try {
+    await runSelected(selected, { concurrency, isolated });
+  } finally {
+    unlock();
+  }
+}
+
+async function runSelected(selected, { concurrency, isolated }) {
   const items = queueItems(selected, isolated);
   const workers = Math.min(concurrency, items.length);
   const pooled = workers > 1;

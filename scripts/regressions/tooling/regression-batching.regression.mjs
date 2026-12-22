@@ -2,8 +2,10 @@
 // passes there only if it would pass alone, and anything else runs alone. Fixtures: fixtures/regression-batch/.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -11,6 +13,7 @@ import {
   batchable,
   BATCHED_REGRESSION_PREFIXES,
   discoverRegressions,
+  lockSuite,
   queueItems,
   runBatch,
 } from "../../run-regressions.mjs";
@@ -151,3 +154,23 @@ test("batchable files are queued in groups of 20 unless --isolated", () => {
   assert.deepEqual(queueItems([...combat, ...others], true), [...combat, ...others]);
   assert.deepEqual(queueItems([combat[0], ...others], false), [combat[0], ...others], "one batchable file runs alone");
 });
+
+// custom-mods: two full suites at once starve each other into timeouts.
+test(
+  "a second full suite waits until the first lets go",
+  { skip: spawnSync("flock", ["--version"]).error },
+  async () => {
+    const folder = mkdtempSync(join(tmpdir(), "suite-lock-"));
+    try {
+      const unlockFirst = await lockSuite(join(folder, "lock"));
+      let second;
+      const waiting = lockSuite(join(folder, "lock")).then((unlock) => (second = unlock));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(second, undefined);
+      unlockFirst();
+      (await waiting)();
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
