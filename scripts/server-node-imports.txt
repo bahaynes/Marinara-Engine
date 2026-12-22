@@ -124,6 +124,7 @@ packages/server/src/platform/writer-boot-id-cache.ts
 packages/server/src/platform/writer-lease.ts
 packages/server/src/platform/zip-stream.ts
 packages/server/src/platform/zlib.ts
+packages/server/src/routes/chats.routes.ts
 packages/server/src/routes/gallery.routes.ts
 packages/server/src/routes/game.routes.ts
 packages/server/src/routes/generate/task-board.ts
