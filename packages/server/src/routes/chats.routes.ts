@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { newChatCacheDefaults } from "../services/generation/new-chat-cache-defaults.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { MESSAGE_EDIT_RATE_LIMIT } from "../middleware/rate-limit.js";
@@ -256,6 +257,9 @@ export {
   pageChatList,
   withoutPromptOnlyExtra,
 } from "../services/chats/chat-records.js";
+import { join } from "../utils/posix-path.js";
+import { DATA_DIR } from "../utils/data-dir.js";
+import { npcAvatarSlug } from "../services/game/npc-avatar-utils.js";
 
 /** Bar and pool rows a manual tracker edit may store (#10479). Color is required: the HUD always sends one, and
  *  `resolvePersonaStatBars` reads a colorless row as malformed and would fall back to the card. */

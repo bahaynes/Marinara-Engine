@@ -68,6 +68,8 @@ import {
   gameRouteCheckpointLoadSchema,
   MAX_EXPERIENCE_STATE_CHARS,
   isRoleplayCommandEnabled,
+  readPersonaFields,
+  extractLeadingThinkingBlocks,
 } from "@marinara-engine/shared";
 import {
   worldEditsSchema,
@@ -84,7 +86,7 @@ import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { checkMapPack, readMapPack, type MapPackCheckInput } from "../services/game/map-pack.service.js";
 import { AppError, appErrorFields } from "../lib/app-error.js";
-import { logger } from "../lib/logger.js";
+import { logger, logDebugOverride } from "../lib/logger.js";
 import { failureLevel } from "../lib/log-context.js";
 import { narrateCombatBeats, NoCombatNarratorError } from "../services/game/combat-narration.service.js";
 import { registerSequentialGameTasks, retainSequentialGameTask } from "../services/game/sequential-tasks.js";
@@ -92,11 +94,16 @@ import { createChatsStorage } from "../services/storage/chats.storage.js";
 import { createGameSceneVideosStorage } from "../services/storage/game-scene-videos.storage.js";
 import { isRollableDiceNotation, rollDice, symbolDiceResolution } from "../services/game/dice.service.js";
 import { createCheckpointService, createGameCheckpoints } from "../services/game/checkpoint.service.js";
-import { isOverworldGamesEnabled } from "../config/runtime-config.js";
+import { isOverworldGamesEnabled, getChatGenerationTimeoutMs } from "../config/runtime-config.js";
 import { openGameSceneVideoFile } from "../platform/game-scene-video-files.js";
 import { sendValidatedMediaFile } from "../utils/media-file-security.js";
 import { notFound } from "../utils/not-found.js";
-import { createResponseAbortTracker } from "../services/game/game-generation-runtime.js";
+import {
+  createResponseAbortTracker,
+  createGameMainProvider,
+  gameGenOptions,
+  runGameChatComplete,
+} from "../services/game/game-generation-runtime.js";
 import {
   jsonRepairErrorBody,
   isJsonRepairRouteResult,
@@ -108,7 +115,7 @@ import { type CreateGameRequest } from "../services/multiplayer/game-runtime.js"
 import { GAME_SCENE_VIDEO_FILENAME_RE, createSceneVideos } from "../services/game/game-scene-media.js";
 import { selectSessionForNextStart } from "../services/game/session.service.js";
 import { createGameSetup } from "../services/game/game-setup.service.js";
-import { newChatCacheDefaults } from "../services/generation/new-chat-cache-defaults.js";
+import { resolveConnection } from "../services/game/game-generation-runtime.js";
 import { createGameSessions } from "../services/game/game-sessions.service.js";
 import { createGameParty } from "../services/game/game-party.service.js";
 import { createGameStateActions } from "../services/game/game-state-actions.service.js";
@@ -134,6 +141,8 @@ import {
   rerollRoleplayRoll,
   splitAtRoll,
 } from "../services/game/inspiration.service.js";
+import { createConnectionsStorage } from "../services/storage/connections.storage.js";
+import { createCharactersStorage } from "../services/storage/characters.storage.js";
 
 /** Route-level body ceiling for the experience-state import (#5405): the PUT's per-save formula
  *  (up to 6 raw bytes per stored UTF-16 unit, for \uXXXX escapes) scaled by the row cap, plus a

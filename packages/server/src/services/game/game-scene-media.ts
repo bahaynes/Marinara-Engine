@@ -19,7 +19,7 @@ import {
   readGeneratedIllustrationFile,
 } from "../../platform/game-illustration-files.js";
 import { readFileBytes } from "../../platform/files.js";
-import { saveImageToDisk, readNovelAiPngSeed } from "../image/image-generation.js";
+import { readNovelAiPngSeed, linkImageToDisk } from "../image/image-generation.js";
 import { readImageDimensionsFromFile } from "../../utils/image-metadata.js";
 import { logger, logDebugOverride } from "../../lib/logger.js";
 import { createGalleryStorage } from "../storage/gallery.storage.js";

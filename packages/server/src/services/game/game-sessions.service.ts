@@ -111,6 +111,7 @@ import { createLorebooksStorage } from "../storage/lorebooks.storage.js";
 import { buildCampaignProgressionPrompt } from "./gm-prompts.js";
 import { fitMessagesToModelAccessContext } from "../generation/model-access-policy.js";
 import type { MultiplayerService } from "../multiplayer/service.js";
+import { newChatCacheDefaults } from "../generation/new-chat-cache-defaults.js";
 
 export function createGameSessions(
   db: DB,

@@ -1313,7 +1313,7 @@ export function createChatsStorage(db: DB) {
     const activeIndex = message.activeSwipeIndex ?? 0;
     let activeRef: PromptSidecarRef | null = null;
     for (const swipe of await readSwipes(messageId)) {
-      const extra = parseExtraRecord(swipe.extra);
+      const extra = parseJsonRecord(swipe.extra);
       if (!Array.isArray(extra.cachedPrompt)) continue;
       const ref = await writePromptSidecar(
         { chatId, messageId, swipeIndex: swipe.index },
@@ -1326,7 +1326,7 @@ export function createChatsStorage(db: DB) {
       if (swipe.index === activeIndex) activeRef = ref;
       moved += 1;
     }
-    const extra = parseExtraRecord(message.extra);
+    const extra = parseJsonRecord(message.extra);
     if (Array.isArray(extra.cachedPrompt)) {
       // The row mirrors its active swipe; give it that swipe's file, or its own copy's when the swipe had none.
       const ref =

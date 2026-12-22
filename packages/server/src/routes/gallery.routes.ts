@@ -58,6 +58,7 @@ import {
   reviseMariImagePromptSchema,
   rewriteGalleryImagePromptSchema,
   roleplayVideoSchema,
+  flagGalleryImageSchema,
 } from "../services/gallery/gallery-schemas.js";
 import { isDebugAgentsEnabled } from "../config/runtime-config.js";
 import { newId } from "../utils/id-generator.js";
