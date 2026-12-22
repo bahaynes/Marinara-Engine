@@ -674,7 +674,11 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
           sentMessages = messages;
         }
         // A textual connection gets no tools in the request: the calls are in the prompt and in the reply text.
-        const result = await completeWithDraft(messages, textualTools ? [] : toolDefs, isAgentTurn && chipRepair !== "pending");
+        const result = await completeWithDraft(
+          messages,
+          textualTools ? [] : toolDefs,
+          isAgentTurn && chipRepair !== "pending",
+        );
         // A reply cut short (a stream that failed, or a textual tag left open) may hold half a call: run none.
         // Rounds stream for the live draft, so a failed stream can leave partial words on any connection; an
         // error with no words at all (the Gemini repair) stays an empty answer and gets its retry.
@@ -1043,7 +1047,13 @@ export async function runPiLoop(input: PiRunInput & { commands: WorkspaceCommand
       }
       // For local OpenAI endpoints (e.g. Gemma 4 26B), run this cached second round after any final prose turn so
       // suggestions stay out of prose and run as a standalone tool call.
-      if (isLocalOpenAIMari && !steerWaiting && chipRepair === "unused" && state.suggestions.length === 0 && current.text.trim()) {
+      if (
+        isLocalOpenAIMari &&
+        !steerWaiting &&
+        chipRepair === "unused" &&
+        state.suggestions.length === 0 &&
+        current.text.trim()
+      ) {
         chipRepair = "pending";
         return {
           kind: "repair" as const,

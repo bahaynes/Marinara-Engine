@@ -39,7 +39,6 @@ import {
 } from "../../../packages/server/src/services/professor-mari/workspace-change-review.service.js";
 import {
   ProfessorMariWorkspaceService,
-  workspaceCommandProtocolPrompt,
 } from "../../../packages/server/src/services/professor-mari/workspace-agent.service.js";
 import { runNamedCases } from "../fixtures/named-cases.js";
 import { serverModule, withStandInServer } from "../fixtures/stand-in-server.js";
@@ -81,7 +80,7 @@ assert.match(workspaceSource, /name: "copy"/u);
 assert.match(workspaceSource, /name: "move"/u);
 assert.match(workspaceSource, /name: "remove"/u);
 // custom-mods: the protocol lists only the tools offered, so bash drops out when the sandbox is unavailable.
-assert.match(workspaceCommandProtocolPrompt(), /const commandEnum = availableTools\.map\(\(tool\) => tool\.name\)\.join\("\|"\);/u);
+assert.match(workspaceSource, /const commandEnum = availableTools\.map\(\(tool\) => tool\.name\)\.join\("\|"\);/u);
 assert.match(workspaceSource, /Final prompt messages/u);
 assert.match(sandboxSource, /copy, move, remove/u);
 assert.doesNotMatch(workspaceSource, /spawn\(shell,\s*shellArgs/u);

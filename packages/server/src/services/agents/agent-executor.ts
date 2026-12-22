@@ -489,7 +489,11 @@ export function renderAgentPromptTemplate(
   options: { escapeValues?: boolean; agentType?: string } = {},
 ): string {
   const values = options.escapeValues ? agentXmlValues : undefined;
-  const withSettingMacros = renderAgentSettingsMacros(applyComfyLayoutTemplate(template, context), settings, values?.encode);
+  const withSettingMacros = renderAgentSettingsMacros(
+    applyComfyLayoutTemplate(template, context),
+    settings,
+    values?.encode,
+  );
   const rendered = resolveMacros(withSettingMacros, buildAgentPromptMacroContext(context, options, values?.encode), {
     trimResult: false,
     interpolatedValues: values,
