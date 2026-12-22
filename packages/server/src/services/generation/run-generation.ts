@@ -23,7 +23,6 @@ import {
   BACKGROUND_CHOICE_NOTE_KEY,
   applyClockCommandTags,
   findImageStyleProfile,
-  rulesetChargesStart,
   normalizeVideoGenerationUserSettings,
   TTS_SETTINGS_KEY,
   isStockMarinaraUniversalPreset,
@@ -49,6 +48,10 @@ import {
   resolveShownTrackers,
   utf8ByteLength,
   bytesToBase64,
+  readGameClockState,
+  rulesetCardItems,
+  createAttackTagRegex,
+  applyTimeCommandTags,
 } from "@marinara-engine/shared";
 import { GAME_STARTING_GEAR_TAKEN_KEY, readGameStartingGearTaken } from "../game/game-starting-gear.service.js";
 import {
@@ -163,14 +166,19 @@ import {
   selectAdvancedMemoryWhisperOnlyIds,
   type AdvancedMemorySceneCheck,
 } from "../advanced-memory.js";
-import { prepareAdvancedMemoryContext, type AdvancedMemorySnapshot } from "./advanced-memory-context.js";
+import {
+  prepareAdvancedMemoryContext,
+  type AdvancedMemorySnapshot,
+  shrinkToolResultsToFit,
+} from "./advanced-memory-context.js";
 import { ContextFitError, measureContextBudget } from "../llm/base-provider.js";
-import { localAbortAddress, sendLocalAbort } from "../llm/local-context-limit.js";
+import { localAbortAddress, sendLocalAbort, canRefreshLocalContext } from "../llm/local-context-limit.js";
 import {
   resolveAdvancedMemoryPrompt,
   createAdvancedMemoryPlacement,
   ADVANCED_MEMORY_MARKER_TYPES,
   type AdvancedMemoryPlacement,
+  insertAdvancedMemoryFallbacks,
 } from "../prompt/advanced-memory-prompt.js";
 import { GenerationStreamOutput } from "../../routes/generate/generation-stream-output.js";
 import { parseConversationReplyCommands, parseRoleplayDmReplyCommands } from "../../routes/generate/reply-commands.js";
@@ -276,6 +284,7 @@ import type {
   ThinkingTagPair,
   GameWorld,
   WorldPerson,
+  GameClockState,
 } from "@marinara-engine/shared";
 import {
   createChatsStorage,
@@ -397,24 +406,18 @@ import {
   rulesetMarketPromptText,
   type GameInventoryMarket,
   createInventoryTagRegex,
-  gameInventoryBags,
-  gameInventoryFoldStandIn,
   gameInventoryTellingStart,
   readGameInventoryTurn,
   rulesetInventedItemsHeld,
   recordGameInventoryTelling,
   refuseGameInventoryTags,
   replaceTrailingInventoryTags,
-  gameInventoryTotals,
   gameInventoryBagKey,
   rulesetStartingGearTakenBy,
-  gameInventoryBearerStatus,
   normalizeGameInventoryStacks,
   normalizeCharacterLookupName,
-  rulesetItemPromptFacts,
   rulesetLayerOptionKey,
   rulesetLayeredCurrencies,
-  rulesetPurseText,
   leadingSceneBreak,
   splitAtSceneBreaks,
   sliceTextToLength,
@@ -426,7 +429,7 @@ import {
   type RulesetMaterialTaken,
   applyRulesetFightItemChanges,
 } from "@marinara-engine/shared";
-import { isRoleplayRollEnabled, prepareRoleplayRoll, withRoleplayRollSchema } from "./roleplay-rolls.js";
+import { isRoleplayRollEnabled, prepareRoleplayRoll, roleplayResponderToolDefs } from "./roleplay-rolls.js";
 import {
   appendRoleplayMessageNotes,
   appendRoleplayPromptTail,
@@ -451,6 +454,7 @@ import {
   activeRoleplayNoteCharacters,
   RoleplayCommandStreamFilter,
   type RoleplayCommand,
+  latestRoleplaySceneTitle,
 } from "./roleplay-commands.js";
 import { createPromptsStorage } from "../storage/prompts.storage.js";
 import { createCharactersStorage } from "../storage/characters.storage.js";
@@ -641,6 +645,7 @@ import {
   illustratorCaptionMemory,
   resolveIllustratorCharacterPromptInstruction,
   resolveIllustratorPromptStyle,
+  resolveComfyLayoutCharacterPromptLimit,
 } from "./illustrator-background-generation.js";
 import { saveDecisionPicksIfNewest, showBackgroundIfUnchanged } from "./illustrator-background-reply-guard.js";
 import { askIllustratorDecisionChecks, illustratorDecisionChecks } from "./illustrator-decision-checks.js";
@@ -806,6 +811,10 @@ import {
   stripSpeakerTagsExceptLastAssistant,
   type PromptAttachment,
   type SimpleMessage,
+  applyContextWindow,
+  usesSharedGroupPromptCache,
+  placeGameWorldInfo,
+  isManualTrackerCharacterId,
 } from "../../routes/generate/generate-route-utils.js";
 import {
   customAgentCanApplyResult,
@@ -975,12 +984,7 @@ import {
   resolvePromptWindow,
   resolveReasoningMacroValue,
 } from "./provider-generation-runtime.js";
-import {
-  applyContextMessageLimitWithPins,
-  normalizeHistoryDropStep,
-  steppedLimitFloor,
-  supportsNativeToolCalls,
-} from "@marinara-engine/shared";
+import { normalizeHistoryDropStep, steppedLimitFloor, supportsNativeToolCalls } from "@marinara-engine/shared";
 import { planGameToolCalls } from "./game-tool-planning.js";
 import { gameBrokenTurn } from "../game/game-broken-turn.js";
 import { extractLeadingGmPlanning, stripStrayRuleLines } from "../game/gm-planning.js";
@@ -1153,6 +1157,7 @@ import {
   selectHistoryMessagesForRecall,
   toProviderMessages,
   type GenerationPromptMessage,
+  scopeSharedGroupMessagesForTarget,
 } from "./prompt-message-scope.js";
 import {
   EMPTY_CONVERSATION_CONTEXT_MACRO_SLOTS,
@@ -1273,6 +1278,42 @@ import {
 import { pickFromRandomPool } from "../connections/random-pool.js";
 import { rollDieSecurely } from "@marinara-engine/shared";
 import type { DB } from "../../db/connection.js";
+import { resolveAgentTrialArms, agentTrialAnchorId } from "./agent-trial.js";
+import {
+  loadIllustratorNpcCast,
+  ensureIllustratorNpcPortraits,
+  buildIllustratorCastLookLines,
+  isIllustratorNpcCastId,
+} from "../image/illustrator-npc-cast.js";
+import { woundedFoeLines, resolveRoleplayAttackTags, cardNames } from "../game/roleplay-attack.service.js";
+import { gmInventoryPromptParts } from "../game/gm-inventory-prompt.js";
+import { backgroundsVisibleToChat } from "../backgrounds/background-ownership.js";
+import {
+  applyImageAgentContextExtensions,
+  filterToPresentCharacters,
+  bindIllustratorReferenceTokens,
+  readAgentComfyVariables,
+} from "../image/image-agent-comfy-extensions.js";
+import {
+  PICTURE_DUE_INSTRUCTION,
+  resolvePresentForTurn,
+  replyAskedForPicture,
+  writePresentForTurn,
+} from "../../routes/generate/present-command.js";
+import { pullHistoryInjectionsIntoInstruction, closeHistoryOnLastMessage } from "../prompt/impersonate-tail.js";
+import { applyInspirationAward } from "../game/inspiration.service.js";
+import {
+  questBoardOn,
+  taskShortlistForPrompt,
+  writeTaskBoardForTurn,
+  taskCommandsFrom,
+} from "../../routes/generate/task-board.js";
+import { commitStateBeforeImpersonatedMessage } from "../../routes/generate/commit-impersonated-turn.js";
+import { writePromptSidecar } from "../storage/prompt-sidecar.js";
+import { cacheBreakForReply } from "../prompt/cache-break.js";
+import { applyTrackerDepartureCheck } from "./tracker-departure-check.js";
+import { generateMissingCharacterSprites } from "../image/ephemeral-sprite.service.js";
+import { comfyLayoutLookSourcesFromContext, finishComfyLayoutBoxes } from "../image/comfyui-layout-placeholders.js";
 
 const PROFESSOR_MARI_INTERNAL_CHAT_MARKER = "professor-mari";
 const INDIVIDUAL_CONVERSATION_LOREBOOK_TOKEN = "__MARINARA_INDIVIDUAL_CONVERSATION_LOREBOOK__";
@@ -5960,7 +6001,7 @@ export function createGenerationRunner(
                   : normalizeGameInventoryStacks(chatMeta.gameInventory);
               const inventoryBook = definition.items
                 ? await loadGameInventoryItemBook(
-                    app.db,
+                    db,
                     { metadata: chatMeta, resolved: pinned, playerName: personaName || null },
                     "game-master",
                   )
@@ -11776,7 +11817,7 @@ export function createGenerationRunner(
             const loadTurnCatalogs = async () => {
               if (turnRulesetCatalogs) return turnRulesetCatalogs;
               const context = await loadGameRulesetSheetContext(
-                app.db,
+                db,
                 input.chatId,
                 turnGameRuleset,
                 input.regenerateMessageId,
@@ -11801,7 +11842,7 @@ export function createGenerationRunner(
                     // What each member carries in Game Mode's bags going into this turn.
                     partyItems: async () => {
                       const book = await loadGameInventoryItemBook(
-                        app.db,
+                        db,
                         { metadata: chatMeta, resolved: turnGameRuleset, playerName: personaName || null },
                         "player",
                       );
@@ -16646,7 +16687,7 @@ export function createGenerationRunner(
                   (entry): entry is { characterId: string; expression: string } =>
                     typeof entry.characterId === "string" && typeof entry.expression === "string",
                 );
-                await generateMissingCharacterSprites(app.db, {
+                await generateMissingCharacterSprites(db, {
                   expressions: persistedExpressions,
                   characters: agentContext.characters,
                   signal: agentSignal,
@@ -17125,7 +17166,7 @@ export function createGenerationRunner(
                           cast: illustratorNpcCast,
                           generate: (character) =>
                             generateTrackerPortrait({
-                              db: app.db,
+                              db,
                               connectionId: resolvedImageConnection.id,
                               chatId: input.chatId,
                               styleProfileId: trackerPortraitStyleProfileId(chatMeta),

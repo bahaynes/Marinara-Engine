@@ -106,6 +106,7 @@ import { buildSetupPrompt } from "./gm-prompts.js";
 import { clampGenerationMaxOutputTokens } from "../generation/output-token-limits.js";
 import { createGameMetaLoaders } from "./game-meta-loaders.js";
 import type { DB } from "../../db/connection.js";
+import { newChatCacheDefaults } from "../generation/new-chat-cache-defaults.js";
 
 export function createGameSetup(db: DB, getActiveGenerations: () => Map<string, ActiveAgentRun> | undefined) {
   const { loadGameAvatarLookup, buildHydratedGameMeta } = createGameMetaLoaders(db);

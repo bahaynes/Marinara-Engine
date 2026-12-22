@@ -110,7 +110,7 @@ const extractedGalleryCharacterPromptSchema = galleryCharacterPromptSchema
   .strict();
 
 /** "This image doesn't match its scene." The note is optional; the scene and prompts are read from the image's message and agent run later. */
-const flagGalleryImageSchema = z.object({
+export const flagGalleryImageSchema = z.object({
   note: z.string().trim().max(2000).default(""),
   messageId: z.string().trim().min(1).max(200).optional(),
 });
