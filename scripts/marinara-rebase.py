@@ -28,7 +28,7 @@ fork/tools/install.sh or the Engine's updater. A red result pushes nothing.
 
 Usage: marinara-rebase.py [--repo engine|agents] [--no-discord] [--force] [--no-deploy] [--no-push]
 """
-import concurrent.futures, datetime, difflib, json, os, re, shlex, shutil, signal, subprocess, sys, time, urllib.error, urllib.request
+import concurrent.futures, datetime, difflib, fcntl, json, os, re, shlex, shutil, signal, subprocess, sys, time, urllib.error, urllib.request
 
 # The units set none of these; export one to override it for a run.
 for _key, _value in {
@@ -1880,6 +1880,10 @@ def main():
                 git("add", "-A", "--", "fork/catalog", "fork/artifacts")
                 git("commit", "-q", "-m", "nightly: fork catalog rebuilt after the rebase", check=False)
         else:
+            # One suite at a time: the pre-push hook and a bare `pnpm regression` take the same lock.
+            suite_lock = open(f"{CACHE}/suite.lock", "w")
+            fcntl.flock(suite_lock, fcntl.LOCK_EX)
+            ENV["MARINARA_SUITE_LOCKED"] = "1"
             if ok: ok, tail = run(["pnpm", "check"], 3600)
             try:  # a stray empty one (left by a sandbox) makes the tests' temp folders look like a Git checkout
                 os.rmdir("/tmp/.git")
@@ -1890,6 +1894,7 @@ def main():
                 os.remove(f"{WORK}/packages/client/dist/index.html")
             workers = os.environ.get("MARINARA_REGRESSION_CONCURRENCY")  # caps the workers to run cooler
             if ok: ok, tail = run(["pnpm", "regression", "--"] + (["--concurrency", workers] if workers else []), 3600)
+            suite_lock.close()
         if ok:
             open(VALIDATED, "a").write(out("rev-parse", "HEAD^{tree}") + "\n")
             if os.path.isdir(f"{WORK}/.git/rr-cache"):
