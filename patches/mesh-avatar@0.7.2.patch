@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c0174a01a 100644
+index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..bf271d560f878291a14550c2ff8b4ac74da85425 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1,3 +1,411 @@
@@ -459,7 +459,26 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
          const A = this.line;
          s.useProgram(A.prog), s.uniform2fv(A.u.uScale, this.scale), s.uniform2fv(A.u.uOffset, this.offset);
          for (const R of this.layers)
-@@ -1718,7 +2126,9 @@ function Ar(e, t) {
+@@ -1668,7 +2076,8 @@ function Ar(e, t) {
+       const se = B === "eyes_half_0" ? 0 : B === "eyes_half_1" ? 1 : void 0, Z = b.addLayer(B, R[B], re, { color: [0.4, 1, 0.8, 0.6], halfEye: se });
+       Z.visible = !1, Y[B] = { mesh: re, W, inner: te, layer: Z };
+     }
+-    const X = [0, 1].map((B) => !!(Y[`eyes_closed_${B}`] && Y[`eyes_half_${B}`])), j = Object.values(u).some((B) => Y[B.sprite]), H = (B, q) => (B === "eyes_smile" && !Y[`eyes_smile_${q}`] && (B = "eyes_closed"), B === "open" || Y[`${B}_${q}`] ? B : "open"), I = [0, 0];
++    const MA_MOUTHS = !Y.mouth_a_half && Y.mouth_a ? { ...u, aHalf: u.a, e: { ...u.a, width: u.e.width } } : u;
++    const X = [0, 1].map((B) => !!(Y[`eyes_closed_${B}`] && Y[`eyes_half_${B}`])), j = Object.values(MA_MOUTHS).some((B) => Y[B.sprite]), H = (B, q) => (B === "eyes_smile" && !Y[`eyes_smile_${q}`] && (B = "eyes_closed"), B === "open" || Y[`${B}_${q}`] ? B : "open"), I = [0, 0];
+     let ne = null;
+     const Q = [0, 1].map(() => ({ cur: "open", prev: "open", t: 1 }));
+     function J(B, q, re, W, te = 1) {
+@@ -1709,7 +2118,7 @@ function Ar(e, t) {
+         });
+         const Z = d(B.mouthOpen, B.mouthForm, ne);
+         ne = Z;
+-        const M = Z && u[Z], E = M && Y[M.sprite], O = v.includes(W) && Y[`mouth_${W}`];
++        const M = Z && MA_MOUTHS[Z], E = M && Y[M.sprite], O = v.includes(W) && Y[`mouth_${W}`];
+         if (O && (!E || B.mouthOpen < y + 0.04) && (O.layer.visible = !0, O.layer.alpha = 1, J(O, B, q, 1)), E) {
+           E.layer.visible = !0, E.layer.alpha = a(y, y + 0.04, B.mouthOpen);
+           const L = Math.min(1.1, Math.max(0.5, B.mouthOpen / M.ref));
+@@ -1718,7 +2127,9 @@ function Ar(e, t) {
          return { eyes: te, mouth: Z, mouthDrawn: j && (!M || !!E) };
        },
        /** Whether each eye has the closed and half-closed drawings, so the layered eye stays open. */
@@ -470,7 +489,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      };
    }
    return { createSprites: x, mouthShape: d, eyeSprite: p };
-@@ -2668,25 +3078,39 @@ async function Gr(e, t) {
+@@ -2668,25 +3079,39 @@ async function Gr(e, t) {
        return t.assets[S];
      }
      return `${x}${S}${k === void 0 ? "" : `?b=${k}`}`;
@@ -513,7 +532,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
        I.push({ e: S, eye: k, part: P, mesh: ie, W: de, layer: we });
      }
    });
-@@ -2699,6 +3123,11 @@ async function Gr(e, t) {
+@@ -2699,6 +3124,11 @@ async function Gr(e, t) {
    } catch (S) {
      console.warn("eye / mouth sprites not loaded:", S);
    }
@@ -525,7 +544,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
    s.filter((S) => !S.behind).forEach(X);
    let Q = null;
    try {
-@@ -2727,7 +3156,7 @@ async function Gr(e, t) {
+@@ -2727,7 +3157,7 @@ async function Gr(e, t) {
        const de = Z * (M[ae] ?? 1);
        k[ae] = de === 1 ? ie : (k[ae] ?? 0) + (ie - (k[ae] ?? 0)) * de;
      }
@@ -534,7 +553,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      const P = O.apply(k, S);
      return E = P, P;
    }
-@@ -2747,13 +3176,15 @@ async function Gr(e, t) {
+@@ -2747,13 +3177,15 @@ async function Gr(e, t) {
      }
      const we = ne?.update(k, P, S, Er(O.name, W.mode === "manual" ? null : W.expr));
      if (we) for (const K of I) we.eyes[K.eye] && (K.layer.alpha = 0);
@@ -551,7 +570,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
        angleX: k.angleX,
        angleY: k.angleY,
        angleZ: k.angleZ,
-@@ -2981,7 +3412,7 @@ function In(e) {
+@@ -2981,7 +3413,7 @@ function In(e) {
      const f = Ln(y);
      t.push(...f.map((h) => `rig.json: ${h}`)), f.length || (v = y);
    }
@@ -560,7 +579,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
    const m = n("built/layers.json");
    if (m && r(m, "built/layers.json")) {
      i(m, "built/layers.json");
-@@ -3735,6 +4166,7 @@ function Zn(e, t, n, r) {
+@@ -3735,6 +4167,7 @@ function Zn(e, t, n, r) {
      "base.png",
      "hairmask.png",
      ...r?.cloth?.length ? ["base_cloth.png"] : [],
@@ -568,7 +587,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      ...Object.keys(e?.layers ?? {}).map((o) => `${o}.png`),
      ...t ? ["sprites/sprites.json", ...Object.keys(t.layers ?? {}).map((o) => `sprites/${o}.png`)] : [],
      // malformed entries are left to validateAvatarFiles, which reports them
-@@ -3762,7 +4194,7 @@ function Dt(e) {
+@@ -3762,7 +4195,7 @@ function Dt(e) {
      u.splice(0).forEach((v) => URL.revokeObjectURL(v));
    };
    try {
