@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  ALONE_FILE,
   batchable,
   BATCHED_REGRESSION_PREFIXES,
   discoverRegressions,
@@ -124,7 +126,14 @@ test("only listed files without node:test, process.exit, process.exitCode, proce
   ]) {
     assert.equal(batchable(combat, text), false, text);
   }
-  assert.equal(batchable("scripts/regressions/chat-branches.regression.ts", ""), false);
+  assert.equal(batchable("scripts/smoke/example.regression.ts", ""), false);
+  // custom-mods: every folder is batched, except the files listed in ALONE_FILE.
+  assert.equal(batchable("scripts/regressions/example.regression.ts", ""), true);
+  const listed = readFileSync(ALONE_FILE, "utf8")
+    .split("\n")
+    .filter((line) => line && !line.startsWith("#"));
+  assert.ok(listed.length > 0);
+  for (const file of listed) assert.equal(batchable(file, ""), false, file);
 });
 
 test("batchable files are queued in groups of 20 unless --isolated", () => {

@@ -145,13 +145,21 @@ export function regressionMs(relativePath) {
 // and runs again alone, which costs its time twice. A file in such a folder that fails there says
 // "regression-batch: alone" and runs alone from the start. --isolated (or REGRESSION_ISOLATED=1) turns batching off;
 // full runs use it, so a file that passes only because of what an earlier file left behind still shows up.
-export const BATCHED_REGRESSION_PREFIXES = ['scripts/regressions/game-ruleset/'];
+// custom-mods: every folder is batched, which took 41% off the suite's CPU time. The files that fail or stall there are
+// listed in ALONE_FILE, so upstream's tests stay unmarked. The nightly rebase runs --isolated.
+export const BATCHED_REGRESSION_PREFIXES = ['scripts/regressions/game-ruleset/', 'scripts/regressions/'];
+export const ALONE_FILE = path.join(repositoryRoot, 'scripts', 'regressions-alone.txt');
+const RUNS_ALONE = new Set(fs.readFileSync(ALONE_FILE, 'utf8').split(/\r?\n/u).filter((line) => line && !line.startsWith('#')));
 const BATCH_SIZE = 20;
 // A shared process cannot tell these files' results apart, would skip their checks, or (marked) fails them.
 const NOT_BATCHABLE = /node:test|process\.exit\(|process\.exitCode|process\.argv|regression-batch: alone/u;
 
 export function batchable(relativePath, text) {
-  return BATCHED_REGRESSION_PREFIXES.some((prefix) => relativePath.startsWith(prefix)) && !NOT_BATCHABLE.test(text);
+  return (
+    !RUNS_ALONE.has(relativePath) &&
+    BATCHED_REGRESSION_PREFIXES.some((prefix) => relativePath.startsWith(prefix)) &&
+    !NOT_BATCHABLE.test(text)
+  );
 }
 
 export function discoverRegressions(directory = regressionsRoot) {
