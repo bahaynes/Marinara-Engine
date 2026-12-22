@@ -1,7 +1,7 @@
 // The parallel half of `pnpm check`. Its serial prelude (stale-client cleanup, the Impeccable and localization
 // guards, the shared build) runs first, so these lanes, ESLint's type-aware rules among them, read built shared types.
 // Every lane runs to its end, so one failure does not hide another; each output line names its lane; the exit is
-// non-zero when any lane fails. MARINARA_CHECK_JOBS caps how many lanes run at once (custom-mods: 1 unless set).
+// non-zero when any lane fails. MARINARA_CHECK_JOBS caps how many lanes run at once (custom-mods: 2 unless set).
 // MARINARA_CHECK_SKIP_LANES names lanes to leave out; CI sets it where the pull request workflow runs them elsewhere.
 import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
@@ -56,8 +56,8 @@ export function skipLanes(lanes, value, known = lanes.map((lane) => lane.name)) 
 }
 
 // custom-mods: every lane at once peaked at 15-18 GiB and, on top of the homeserver's pinned LLM, thrashed the host.
-// One lane at a time peaked at 3.2 GiB. A bare `pnpm check` is the safe one; MARINARA_CHECK_JOBS=7 restores the old speed.
-const DEFAULT_CHECK_JOBS = 1;
+// One lane peaked at 3.2 GiB in 278 s with cold caches, two at 6.4 GiB in 167 s. MARINARA_CHECK_JOBS=7 restores the old speed.
+const DEFAULT_CHECK_JOBS = 2;
 
 /** MARINARA_CHECK_JOBS as a lane count; unset runs DEFAULT_CHECK_JOBS. */
 export function checkJobs(value, laneCount) {
