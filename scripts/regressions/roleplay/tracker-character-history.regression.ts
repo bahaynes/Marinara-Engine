@@ -88,6 +88,7 @@ await runNamedCases([
           characterId: "npc-c",
           name: "Garrick Thum",
           mood: "grim",
+          outfit: "apron", // custom-mods: looks a newer row leaves out carry over from the older one
           idAliases: ["npc-b", "npc-a", "garrick_t"],
           formerIds: ["npc-b", "npc-a"],
         },
