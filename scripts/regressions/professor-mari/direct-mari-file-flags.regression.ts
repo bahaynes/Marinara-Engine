@@ -493,7 +493,9 @@ try {
           assert.ok(rules.includes(line), `the rules say: ${line}`);
         }
         assert.ok(!rules.includes("installed app"));
-        assert.ok(workspaceCommandProtocolPrompt().includes("|remove|bash|dependency|app_data|"));
+        // custom-mods: bash is offered only with a working sandbox, which this machine may not have.
+        const sandbox = { available: true, backend: "linux-bubblewrap" } as const;
+        assert.ok(workspaceCommandProtocolPrompt(undefined, sandbox).includes("|remove|bash|dependency|app_data|"));
         const read = await runCheckout("read", { path: "payloads/theme.css" });
         assert.equal(read.success, true, read.output);
         const write = await runCheckout("write", { path: "src/new.ts", content: "export {};\n" });
