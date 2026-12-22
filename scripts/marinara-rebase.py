@@ -1885,6 +1885,9 @@ def main():
                 os.rmdir("/tmp/.git")
             except OSError:
                 pass  # none there, or not empty: not ours to remove
+            # Upstream runs its regressions with no client build; with one, unknown API routes answer differently.
+            if os.path.exists(f"{WORK}/packages/client/dist/index.html"):
+                os.remove(f"{WORK}/packages/client/dist/index.html")
             workers = os.environ.get("MARINARA_REGRESSION_CONCURRENCY")  # caps the workers to run cooler
             if ok: ok, tail = run(["pnpm", "regression", "--"] + (["--concurrency", workers] if workers else []), 3600)
         if ok:
