@@ -189,7 +189,7 @@ const rigSchema = z
         pinBand: band,
       })
       .optional(),
-    // Optional wings on their own layer (mesh-avatar-studio; played by this fork's mesh-avatar@0.7.2 patch).
+    // Optional wings on their own layer (mesh-avatar-studio; played by this fork's vendored mesh-avatar).
     wings: z
       .object({
         left: wing,
@@ -529,7 +529,7 @@ const HEAD25D_MAX_VERTICES = 20_000;
 const HEAD25D_MAX_PARTS = 32;
 const HEAD25D_IMAGE = /^[A-Za-z0-9_.-]+\.png$/u;
 
-/** Optional 2.5D head (`built/head25d/`, mesh-avatar-studio; played by this fork's mesh-avatar@0.7.2 patch). Kept
+/** Optional 2.5D head (`built/head25d/`, mesh-avatar-studio; played by this fork's vendored mesh-avatar). Kept
  *  only when complete and within bounds; otherwise left out with a warning, and the avatar plays its flat head.
  *  Returns the files to keep, a warning, or null when the archive has none. */
 function readHead25d(
