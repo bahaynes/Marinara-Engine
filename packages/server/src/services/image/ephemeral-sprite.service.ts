@@ -113,7 +113,7 @@ async function resolveReferenceImageBase64(
   providedAvatarPath?: string | null,
 ): Promise<string | null> {
   // 1. Try any existing sprite as high-fidelity character reference
-  const fullBodyRef = readPreferredFullBodySpriteBase64(characterId);
+  const fullBodyRef = await readPreferredFullBodySpriteBase64(characterId);
   if (fullBodyRef?.base64) return fullBodyRef.base64;
 
   const dir = join(DATA_DIR, "sprites", characterId);
@@ -132,7 +132,7 @@ async function resolveReferenceImageBase64(
 
   // 2. Try provided avatar path
   if (providedAvatarPath) {
-    const avatar = readAvatarBase64(providedAvatarPath);
+    const avatar = await readAvatarBase64(providedAvatarPath);
     if (avatar) return avatar;
   }
 
@@ -144,7 +144,7 @@ async function resolveReferenceImageBase64(
       .where(eq(characters.id, characterId))
       .limit(1);
     if (rows[0]?.avatarPath) {
-      const avatar = readAvatarBase64(rows[0].avatarPath);
+      const avatar = await readAvatarBase64(rows[0].avatarPath);
       if (avatar) return avatar;
     }
   } catch {
