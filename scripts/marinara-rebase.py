@@ -1893,7 +1893,8 @@ def main():
             if os.path.exists(f"{WORK}/packages/client/dist/index.html"):
                 os.remove(f"{WORK}/packages/client/dist/index.html")
             workers = os.environ.get("MARINARA_REGRESSION_CONCURRENCY")  # caps the workers to run cooler
-            if ok: ok, tail = run(["pnpm", "regression", "--"] + (["--concurrency", workers] if workers else []), 3600)
+            # --isolated: pushes share processes between files, so a file that only passes after another shows up here.
+            if ok: ok, tail = run(["pnpm", "regression", "--", "--isolated"] + (["--concurrency", workers] if workers else []), 3600)
             suite_lock.close()
         if ok:
             open(VALIDATED, "a").write(out("rev-parse", "HEAD^{tree}") + "\n")
