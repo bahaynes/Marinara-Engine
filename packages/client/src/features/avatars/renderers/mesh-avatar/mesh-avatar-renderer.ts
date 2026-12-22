@@ -1,5 +1,6 @@
 // Avatar renderer: mesh-avatar `.mavatar` (lane: 2D)
-// Thin adapter over npm "mesh-avatar" 0.1.1 (MIT, pure JS WebGL2, pinned exactly): created with
+// Thin adapter over "mesh-avatar" (MIT, pure JS WebGL2), built from our mesh-avatar-studio fork and vendored in
+// patches/vendor/ by its homeserver/marinara/ship-runtime.py: created with
 // `manual: true` and driven with advance() from update(), so the stage's loop sets the frame rate.
 // Emotions map to setEmotion() (or a live expression), visemes to holdMouth(), loudness to setVoiceLevel().
 //
@@ -298,7 +299,10 @@ export function createAvatarRenderer(): AvatarRenderer {
       try {
         const { pkg } = await openOwnerPackage(mountOptions.owner, data.file);
         if (disposed || mountOptions.signal.aborted || !shared) return;
-        const created = await whileLoading(() => loadMeshAvatar(context.canvas, pkg, { manual: true }));
+        const created = await whileLoading(() =>
+          // The speech clock's opening wins over a held vowel's own, and painted mouths open across the whole lip line.
+          loadMeshAvatar(context.canvas, pkg, { manual: true, preserveMouthOpen: true, fullWidthMouth: true }),
+        );
         if (disposed || mountOptions.signal.aborted || !shared) {
           created.destroy();
           return;

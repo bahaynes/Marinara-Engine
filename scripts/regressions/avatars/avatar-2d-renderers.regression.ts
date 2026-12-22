@@ -452,16 +452,46 @@ assert.deepEqual(face.meshAvatarOverrides({ blink: 0.5 }, { still: false, blink:
   eyeROpen: 0.4,
 });
 
-// Evaluate the installed, pinned runtime's real composition step, including its lip-sync precedence.
+// Evaluate the installed, vendored runtime's real composition step, including its lip-sync precedence.
 // The identity overlay isolates parameter composition; WebGL and image loading are not needed here.
 const meshRuntime = readFileSync(
   new URL("../../../packages/client/node_modules/mesh-avatar/dist/index.js", import.meta.url),
   "utf8",
 );
-const composeBody = meshRuntime.match(/  function U\(S\) \{\n([\s\S]*?)\n  \}\n  function V\(S\)/u)?.[1];
-assert.ok(composeBody, "the pinned runtime's parameter composition exists");
-// 0.7.2 names: W lip state, se explicit overrides, Z blend, O expression overlay, t options, M per-key blend.
-const compose = new Function("W", "se", "Z", "O", "t", "M", `let E; return function(S) {${composeBody}}`);
+// The build shortens its names differently each time, so the step is found by the option it reads and its outer
+// names are read from its own text.
+const composeStep = [...meshRuntime.matchAll(/\n  function [\w$]+\(([\w$]+)\) \{\n((?: {4}.*\n)+) {2}\}/gu)].find(
+  ([, , body]) => body!.includes(".preserveMouthOpen"),
+);
+assert.ok(composeStep, "the vendored runtime's parameter composition exists");
+const [, stepArgument, composeBody] = composeStep;
+function outerName(pattern: RegExp, meaning: string): string {
+  const name = composeBody!.match(pattern)?.[1];
+  assert.ok(name, `the parameter composition reads ${meaning}`);
+  return name;
+}
+const compose = new Function(
+  outerName(/\.\.\.([\w$]+)\.update\(/u, "the lip state"),
+  outerName(/Object\.entries\(([\w$]+)\)/u, "the explicit overrides"),
+  outerName(/= ([\w$]+) \* \([\w$]+\[/u, "the blend"),
+  outerName(/= [\w$]+ \* \(([\w$]+)\[/u, "the per-key blend"),
+  outerName(/= ([\w$]+)\.apply\(/u, "the expression overlay"),
+  outerName(/!([\w$]+)\.preserveMouthOpen/u, "the options"),
+  outerName(/= ([A-Za-z_$][\w$]*) \? /u, "whether expressions apply"),
+  `let ${outerName(/, ([\w$]+) = [\w$]+, [\w$]+;\s*$/u, "the last parameters")};
+  return function(${stepArgument}) {${composeBody}}`,
+);
+const rendererSource = readFileSync(
+  new URL(
+    "../../../packages/client/src/features/avatars/renderers/mesh-avatar/mesh-avatar-renderer.ts",
+    import.meta.url,
+  ),
+  "utf8",
+);
+const loadOptions = rendererSource.match(/loadMeshAvatar\(context\.canvas, pkg, \{([^}]*)\}\)/u)?.[1] ?? "";
+for (const option of ["preserveMouthOpen", "fullWidthMouth"]) {
+  assert.match(loadOptions, new RegExp(`\\b${option}: true\\b`, "u"), `mesh avatars load with ${option}`);
+}
 function runtimeParameters(
   overrides: Record<string, number>,
   open: number,
@@ -472,9 +502,10 @@ function runtimeParameters(
     { update: () => ({ mouthOpen: open, mouthForm: -0.2 }), lipOpen: held, P: { mouthOpen: open, mouthForm: 0.4 } },
     overrides,
     1,
-    { apply: (value: Record<string, number>) => value },
-    { preserveMouthForm: preserve },
     {},
+    { apply: (value: Record<string, number>) => value },
+    { preserveMouthOpen: true, preserveMouthForm: preserve },
+    true,
   )(1 / 60) as Record<string, number>;
 }
 for (const [viseme, mouthOpen, runtimeOpen] of [
@@ -513,8 +544,9 @@ assert.deepEqual(
 // The painted mouth opens over |s| < wf of the rig's halfLen (centre to lip corner): every vowel and motion
 // opens across the whole drawn line, not only its middle.
 const mouthWidth = meshRuntime.match(/float wf = ([^;]+);\n\s*float k = 1\.0 - \(s \/ wf\) \* \(s \/ wf\);/u)?.[1];
-assert.ok(mouthWidth, "the pinned runtime's painted mouth width exists");
-const paintedWidth = new Function("form", "mix", "clamp", `return ${mouthWidth};`) as (
+assert.ok(mouthWidth, "the vendored runtime's painted mouth width exists");
+const paintedWidth = new Function("uMouthState", "form", "mix", "clamp", `return ${mouthWidth};`) as (
+  uMouthState: { w: number },
   form: number,
   mix: unknown,
   clamp: unknown,
@@ -522,6 +554,7 @@ const paintedWidth = new Function("form", "mix", "clamp", `return ${mouthWidth};
 for (const form of [-1, -0.85, -0.4, 0, 0.6, 0.9, 1]) {
   assert.equal(
     paintedWidth(
+      { w: 1 }, // fullWidthMouth
       form,
       (a: number, b: number, t: number) => a + (b - a) * t,
       (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)),
@@ -566,7 +599,7 @@ const english = JSON.parse(readFileSync(join(root, "packages/client/src/localiza
 const known = new Set(Object.keys(english).map((key) => key.replace(/_(?:one|other)$/u, "")));
 const rendererRoot = join(root, "packages/client/src/features/avatars/renderers");
 assert.match(
-  readFileSync(join(rendererRoot, "mesh-avatar/mesh-avatar-renderer.ts"), "utf8"),
+  rendererSource,
   /meshAvatarOverrides\(frame,\s*\{[^}]*mouthOpen: mouth\.mode === "hold" \? frame\.mouthOpen : undefined/u,
   "only held text visemes supply the runtime openness override",
 );
