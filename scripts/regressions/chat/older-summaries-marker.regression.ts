@@ -431,11 +431,12 @@ try {
   }
 
   // A dry run that adds the wrappers itself closes the history before the context block.
+  // custom-mods: the block follows a trailing assistant reply, so the cached history stays append-only.
   for (const injectTrackers of [false, true]) {
     const wrapped = await dryRun(presetless, { wrapLastMessage: true, injectTrackers });
     assert.match(
       wrapped,
-      /<chat_history>[^]*<\/chat_history>\s*<context>\s*Present message range[^<]*<\/context>\s*<last_message>/u,
+      /<chat_history>[^]*<\/chat_history>\s*<last_message>[^<]*<\/last_message>\s*<context>\s*Present message range[^<]*<\/context>/u,
       wrapped,
     );
   }
