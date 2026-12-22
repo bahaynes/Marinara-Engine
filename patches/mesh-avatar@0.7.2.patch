@@ -2,7 +2,7 @@ diff --git a/dist/index.js b/dist/index.js
 index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c0174a01a 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1,3 +1,403 @@
+@@ -1,3 +1,411 @@
 +// mesh-avatar wings (ported by mesh-avatar-studio homeserver/marinara/port-wings.py)
 +const MA_WINGS = (() => {
 +/** @type {Readonly<import('../rig/types').WingsTuning>} */
@@ -288,8 +288,16 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
 +  setSpriteAlpha(name, alpha) { const s = this.sprites.get(name); if (s) s.alpha = alpha; }
 +
 +  /** Pose from the avatar parameters (angleX / angleY / angleZ, each ±30). */
-+  pose(P) {
-+    return { yaw: P.angleX / 30 * this.yawMax, pitch: P.angleY / 30 * this.pitchMax, roll: -P.angleZ / 30 * this.head.maxRoll };
++  pose(P, applyBody) {
++    const pose = { yaw: P.angleX / 30 * this.yawMax, pitch: P.angleY / 30 * this.pitchMax, roll: -P.angleZ / 30 * this.head.maxRoll };
++    if (this.data.followBody && applyBody) {
++      const { pivotX, pivotY } = this.head;
++      const pivot = [pivotX, pivotY];
++      applyBody(pivot, pivotY, P);
++      pose.dx = pivot[0] - pivotX;
++      pose.dy = pivot[1] - pivotY;
++    }
++    return pose;
 +  }
 +
 +  /** Draws the head over whatever is bound, through an offscreen target with its own depth buffer. */
@@ -308,7 +316,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
 +    const yaw = pose.yaw * DEG, c = Math.cos(yaw), s = Math.sin(yaw);
 +    const { prog: p, u } = this.prog;
 +    gl.useProgram(p);
-+    gl.uniform2fv(u.uScale, scale); gl.uniform2fv(u.uOffset, offset);
++    gl.uniform2fv(u.uScale, scale); gl.uniform2f(u.uOffset, offset[0] + (pose.dx ?? 0) * scale[0], offset[1] + (pose.dy ?? 0) * scale[1]);
 +    gl.uniform1f(u.uAxis, this.data.axis); gl.uniform1f(u.uYaw, yaw); gl.uniform1f(u.uPitch, pose.pitch * DEG);
 +    gl.uniform1f(u.uPivotY, this.data.pivotY); gl.uniform1f(u.uK, kt);
 +    gl.uniform1f(u.uZ0, -this.zmax); gl.uniform1f(u.uZ1, this.zmax);
@@ -406,7 +414,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
  /*! fflate
  MIT License
  
-@@ -614,7 +1014,7 @@ function tr(e) {
+@@ -614,7 +1022,7 @@ function tr(e) {
    function $(M, E, O, L) {
      const U = (M - h.cx) / h.rx, V = (E - h.cy) / h.ry, F = 1 - U * U - V * V;
      if (F <= 0) return [0, 0];
@@ -415,7 +423,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      return [O * h.shiftX * C, -L * h.shiftY * C];
    }
    function Y(M, E, O, L) {
-@@ -651,7 +1051,7 @@ function tr(e) {
+@@ -651,7 +1059,7 @@ function tr(e) {
        F[1] += (M - e.face.brow.cx) * Math.sin(oe);
      }
      F[1] += L.mouthOpen * 3.5 * O.jaw;
@@ -424,7 +432,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      if (F[0] += G * (8 * O.nose + 5 * O.mouth) + (M - e.face.eyeA.cx) * 0.12 * G * O.eyeA - (M - e.face.eyeB.cx) * 0.12 * G * O.eyeB - G * 9 * O.earR + G * 4 * O.earL - G * 10 * (O.bunL + O.bunR), F[1] -= ee * (6 * O.nose + 3 * O.mouth), F[1] += (E - e.face.eyeA.cy) * -0.06 * Math.abs(ee) * O.eyeA + (E - e.face.eyeB.cy) * -0.06 * Math.abs(ee) * O.eyeB, D(F, O.head, L, O.turn), T(F, E, L, O.chest, O.breath, O.shoulder, O.legs), w && O.arms.some((oe) => oe.arm > 0)) {
        const oe = [
          L.angleX,
-@@ -1007,7 +1407,7 @@ function dr(e, t) {
+@@ -1007,7 +1415,7 @@ function dr(e, t) {
      vec2 r = p - uMouth.xy;
      float s = dot(r, d) / uMouth.w, t = dot(r, n);
      float form = uMouthState.y;                       // -1 wide "i" .. +1 round "o"
@@ -433,7 +441,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      float k = 1.0 - (s / wf) * (s / wf);
      if (k <= 0.0) return base;
      float line = uMouthState.z * (1.0 - s * s);
-@@ -1175,7 +1575,7 @@ function dr(e, t) {
+@@ -1175,7 +1583,7 @@ function dr(e, t) {
          w.deleteTexture(s.tex), s.normal && w.deleteTexture(s.normal), s.headBuf && w.deleteBuffer(s.headBuf), w.deleteVertexArray(s.vao);
          for (const g of [s.posBuf, s.uvBuf, s.triBuf, s.lineBuf]) w.deleteBuffer(g);
        }
@@ -442,7 +450,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      }
      setLighting(w) {
        if (this.lighting = lr({ ...et, ...w }) ?? et, !this.lighting.enabled) return;
-@@ -1210,7 +1610,7 @@ function dr(e, t) {
+@@ -1210,7 +1618,7 @@ function dr(e, t) {
        s.uniform2fv(b.u.uScale, this.scale), s.uniform2fv(b.u.uOffset, this.offset), s.uniform1i(b.u.uTex, 0), s.uniform4fv(b.u.uEyeBox, r.flatMap((A) => [A.x0, A.x1, 0, 0])), s.uniform1fv(b.u.uEyeTop, r.flatMap((A) => A.top)), s.uniform1fv(b.u.uEyeBot, r.flatMap((A) => A.bot)), s.uniform4fv(b.u.uEyeState, w.eyes), s.uniform4f(b.u.uMouth, o.cx, o.cy, o.angle, o.halfLen), s.uniform4f(b.u.uMouthState, w.mouthOpen, w.mouthForm, o.bow, 0), s.uniform4f(b.u.uCheeks, a[0][0], a[0][1], a[1][0], a[1][1]), s.uniform1f(b.u.uCheek, w.cheek), s.activeTexture(s.TEXTURE0);
        for (const A of this.layers)
          !A.visible || A.overlay || this.drawLayer(A, A.alpha ?? 1);
@@ -451,7 +459,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
          const A = this.line;
          s.useProgram(A.prog), s.uniform2fv(A.u.uScale, this.scale), s.uniform2fv(A.u.uOffset, this.offset);
          for (const R of this.layers)
-@@ -1718,7 +2118,9 @@ function Ar(e, t) {
+@@ -1718,7 +2126,9 @@ function Ar(e, t) {
          return { eyes: te, mouth: Z, mouthDrawn: j && (!M || !!E) };
        },
        /** Whether each eye has the closed and half-closed drawings, so the layered eye stays open. */
@@ -462,7 +470,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      };
    }
    return { createSprites: x, mouthShape: d, eyeSprite: p };
-@@ -2668,25 +3070,39 @@ async function Gr(e, t) {
+@@ -2668,25 +3078,39 @@ async function Gr(e, t) {
        return t.assets[S];
      }
      return `${x}${S}${k === void 0 ? "" : `?b=${k}`}`;
@@ -505,7 +513,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
        I.push({ e: S, eye: k, part: P, mesh: ie, W: de, layer: we });
      }
    });
-@@ -2699,6 +3115,11 @@ async function Gr(e, t) {
+@@ -2699,6 +3123,11 @@ async function Gr(e, t) {
    } catch (S) {
      console.warn("eye / mouth sprites not loaded:", S);
    }
@@ -517,7 +525,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
    s.filter((S) => !S.behind).forEach(X);
    let Q = null;
    try {
-@@ -2727,7 +3148,7 @@ async function Gr(e, t) {
+@@ -2727,7 +3156,7 @@ async function Gr(e, t) {
        const de = Z * (M[ae] ?? 1);
        k[ae] = de === 1 ? ie : (k[ae] ?? 0) + (ie - (k[ae] ?? 0)) * de;
      }
@@ -526,7 +534,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      const P = O.apply(k, S);
      return E = P, P;
    }
-@@ -2747,13 +3168,15 @@ async function Gr(e, t) {
+@@ -2747,13 +3176,15 @@ async function Gr(e, t) {
      }
      const we = ne?.update(k, P, S, Er(O.name, W.mode === "manual" ? null : W.expr));
      if (we) for (const K of I) we.eyes[K.eye] && (K.layer.alpha = 0);
@@ -539,11 +547,11 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
 +    re.chains.forEach((K, he) => Wr(K, J[he].mesh)), WG && (WG.step(k, S), WG.deform()), s.length && (z.step(k, S, P), z.deform());
      const ce = n.view.irisTravel ?? 7;
      T.draw({
-+      ...T.head25d && { head25d: T.head25d.pose(k) },
++      ...T.head25d && { head25d: T.head25d.pose(k, r.applyBody) },
        angleX: k.angleX,
        angleY: k.angleY,
        angleZ: k.angleZ,
-@@ -2981,7 +3404,7 @@ function In(e) {
+@@ -2981,7 +3412,7 @@ function In(e) {
      const f = Ln(y);
      t.push(...f.map((h) => `rig.json: ${h}`)), f.length || (v = y);
    }
@@ -552,7 +560,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
    const m = n("built/layers.json");
    if (m && r(m, "built/layers.json")) {
      i(m, "built/layers.json");
-@@ -3735,6 +4158,7 @@ function Zn(e, t, n, r) {
+@@ -3735,6 +4166,7 @@ function Zn(e, t, n, r) {
      "base.png",
      "hairmask.png",
      ...r?.cloth?.length ? ["base_cloth.png"] : [],
@@ -560,7 +568,7 @@ index cbf944c5ad3f1734ed3fa8ec97708766c2b0e459..5796bd60c7345bdeb538984382ec4f7c
      ...Object.keys(e?.layers ?? {}).map((o) => `${o}.png`),
      ...t ? ["sprites/sprites.json", ...Object.keys(t.layers ?? {}).map((o) => `sprites/${o}.png`)] : [],
      // malformed entries are left to validateAvatarFiles, which reports them
-@@ -3762,7 +4186,7 @@ function Dt(e) {
+@@ -3762,7 +4194,7 @@ function Dt(e) {
      u.splice(0).forEach((v) => URL.revokeObjectURL(v));
    };
    try {
