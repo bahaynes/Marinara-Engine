@@ -1717,6 +1717,45 @@ def repair_tests(files, old_base, upstream, log):
     return True, f"{TEST_REPAIRED}: {', '.join(failing)} fixed by {name}, see the report"
 
 
+UPSTREAM_CHECK_MAX = int(os.environ.get("MARINARA_REBASE_UPSTREAM_CHECK_MAX", "5"))  # most failing files compared; 0: off
+UPSTREAM_CHECK_RUNS = int(os.environ.get("MARINARA_REBASE_UPSTREAM_CHECK_RUNS", "3"))
+
+
+def compare_with_upstream(files, upstream):
+    """Runs failing regressions a few times here and on plain upstream, to tell a break the fork causes from upstream's
+    own and from a flaky test. Returns (the files only the fork breaks, lines for the report)."""
+    plain = f"{CACHE}/upstream"
+    shutil.rmtree(plain, ignore_errors=True)
+    try:
+        git("clone", "-q", "--local", "--no-checkout", WORK, plain, cwd=CACHE)
+        git("checkout", "-q", "--detach", upstream, cwd=plain)
+        for cmd in (["pnpm", "install", "--prefer-offline", "--frozen-lockfile"], ["pnpm", "build:shared"]):
+            ok, tail = run(cmd, 1800, plain)
+            if not ok:
+                return files, [f"Plain upstream could not be built to compare with: {tail.strip()[-300:]}"]
+        broken, lines = [], []
+        passes = lambda f, where: sum(run(["node", "scripts/run-regressions.mjs", "--filter", f], 900, where)[0]
+                                      for _ in range(UPSTREAM_CHECK_RUNS))
+        for f in files:
+            ours = passes(f, WORK)
+            theirs = passes(f, plain) if os.path.exists(f"{plain}/{f}") else None
+            if ours:
+                what = "flaky"
+            elif theirs is None:
+                what = "the fork's own test"
+            elif theirs == 0:
+                what = "broken in upstream itself"
+            else:
+                what = "the fork breaks it" if theirs == UPSTREAM_CHECK_RUNS else "flaky in upstream, and the fork may break it too"
+            if what in ("the fork's own test", "the fork breaks it"):
+                broken.append(f)
+            lines.append(f"{f}: {what} (passed {ours} of {UPSTREAM_CHECK_RUNS} here, "
+                         + ("not in upstream)" if theirs is None else f"{theirs} of {UPSTREAM_CHECK_RUNS} on plain upstream)"))
+        return broken, lines
+    finally:
+        shutil.rmtree(plain, ignore_errors=True)
+
+
 def engine_gates():
     """pnpm check, then the full regression suite. Returns (passed, output tail, whether the suite is what failed)."""
     ok, tail = run(["pnpm", "check"], 3600)
@@ -1838,9 +1877,9 @@ def advance(start, up, model, log):
     return reached, lock, None, False
 
 
-def run(cmd, timeout):
+def run(cmd, timeout, cwd=None):
     # Its own process group: corepack runs pnpm as a child that would outlive a timeout and hold the pipe open.
-    p = subprocess.Popen(cmd, cwd=WORK, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    p = subprocess.Popen(cmd, cwd=cwd or WORK, env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
     try:
         text = p.communicate(timeout=timeout)[0]
         return p.returncode == 0, text[-3000:]
@@ -2086,6 +2125,12 @@ def main():
             if ok:
                 ok, tail, suite_failed = engine_gates()
                 failed = failed_regressions(tail) if suite_failed else []
+                if 0 < len(failed) <= UPSTREAM_CHECK_MAX:
+                    try:
+                        failed, compared = compare_with_upstream(failed, reached)
+                    except Exception as e:
+                        compared = [f"Not compared with plain upstream: {e}"]
+                    tail += "\n" + "\n".join(compared)
                 if 0 < len(failed) <= TEST_REPAIR_MAX:
                     try:
                         repaired, note = repair_tests(failed, old_base, reached, log)
