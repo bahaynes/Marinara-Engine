@@ -16,6 +16,9 @@ import {
   insertAdvancedMemoryFallbacks,
 } from "../../../packages/server/src/services/prompt/advanced-memory-prompt.js";
 
+// custom-mods: these check the fork's own new-chat defaults, which the runner turns off for upstream's tests.
+delete process.env.MARINARA_UPSTREAM_CHAT_DEFAULTS;
+
 // Fork: a prompt is only cheap if the next turn starts with everything up to this turn's last reply. These build two
 // consecutive turns through the real placement and post-processing code and check exactly that.
 type Msg = {

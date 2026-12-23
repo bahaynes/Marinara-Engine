@@ -319,6 +319,8 @@ function regressionEnvironment(scratchDir) {
   return {
     ...process.env,
     MARINARA_ENV_FILE: path.join(scratchDir, '.env'),
+    // custom-mods: upstream's tests expect upstream's new chats. See new-chat-cache-defaults.ts.
+    MARINARA_UPSTREAM_CHAT_DEFAULTS: '1',
     DATA_DIR: dataDir,
     FILE_STORAGE_DIR: path.join(dataDir, 'storage'),
     // Overworld games are locked by default; the lanes that make worlds run with them on, and the lock's own
