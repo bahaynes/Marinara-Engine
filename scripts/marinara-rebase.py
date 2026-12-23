@@ -28,7 +28,7 @@ fork/tools/install.sh or the Engine's updater. A red result pushes nothing.
 
 Usage: marinara-rebase.py [--repo engine|agents] [--no-discord] [--force] [--no-deploy] [--no-push]
 """
-import concurrent.futures, datetime, difflib, fcntl, json, os, re, shlex, shutil, signal, subprocess, sys, time, urllib.error, urllib.request
+import collections, concurrent.futures, datetime, difflib, fcntl, json, os, re, shlex, shutil, signal, subprocess, sys, time, urllib.error, urllib.request
 
 # The units set none of these; export one to override it for a run.
 for _key, _value in {
@@ -1599,6 +1599,19 @@ def failed_regressions(tail):
     return files if count and int(count[1]) == len(files) else []
 
 
+def assertions(code):
+    """Every assert call in code with its arguments, whitespace aside. ponytail: a bracket inside a string can end a
+    call early or late; the text still has to match, so a changed one shows. Loosened helpers and setup do not."""
+    found = collections.Counter()
+    for m in re.finditer(r"\bassert\b(?:\.\w+)*\s*\(", code):
+        depth, end = 1, m.end()
+        while depth and end < len(code):
+            depth += {"(": 1, ")": -1}.get(code[end], 0)
+            end += 1
+        found[re.sub(r",(?=\))", "", re.sub(r"\s+", "", code[m.start():end]))] += 1
+    return found
+
+
 def refused_test_edits(paths):
     """Why the model's edits can't be taken, or None."""
     outside = [p for p in paths if not REPAIRABLE.fullmatch(p)]
@@ -1609,10 +1622,12 @@ def refused_test_edits(paths):
         if new is None:
             return f"it deleted {p}"
         if p.startswith(TEST_DIR):
-            for what, pat, worse in (("assertions", r"\bassert\b\s*[.(]", lambda a, b: b < a), ("skips", r"\bskip\b", lambda a, b: b > a)):
-                a, b = len(re.findall(pat, old)), len(re.findall(pat, new))
-                if worse(a, b):
-                    return f"it went from {a} to {b} {what} in {p}"
+            # The local model made a case pass by turning "done is the last event" into "there is a done" (2026-12-23).
+            lost = assertions(old) - assertions(new)
+            if lost:
+                return f"it removed or changed an assertion in {p}: {next(iter(lost))[:200]}"
+            if len(re.findall(r"\bskip\b", new)) > len(re.findall(r"\bskip\b", old)):
+                return f"it added a skip in {p}"
     return None
 
 
