@@ -2,7 +2,6 @@
 // phone app's web view can answer the client's requests. Probe routes run on real Fastify, set up as app.ts sets it
 // up, and on the router; status, headers and body bytes must match. Then the Engine's whole route table registers on
 // the router, and real requests get the same answers from both hosts.
-import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import nodeFs, { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -1172,8 +1171,7 @@ const ENGINE_READS = [
   "/api/admin/request-timeouts",
   // Privileged: open only to this computer (requirePrivilegedAccess).
   "/api/backup/import-profile/undo",
-  // custom-mods: with a client build present, Fastify alone gets the client's own not-found answer.
-  ...(existsSync(new URL("../../../packages/client/dist/index.html", import.meta.url)) ? [] : ["/api/nope"]),
+  "/api/nope",
   "/api/chats/no-such-chat",
 ];
 
@@ -1525,7 +1523,11 @@ async function slowReaderCases() {
       ] as const) {
         const label = `${host} ${route}, the reader ${ending}`;
         const chat = await ask("POST", "/api/chats", { name: label, mode: "roleplay", connectionId: connection.id });
-        await ask("PATCH", `/api/chats/${chat.id}/metadata`, { enableAgents: false });
+        await ask("PATCH", `/api/chats/${chat.id}/metadata`, {
+          enableAgents: false,
+          // custom-mods: new roleplay chats start with Advanced Memory on, which reports its status after "done".
+          advancedMemory: { enabled: false },
+        });
         written = read = 0;
         const leaving = new AbortController();
         const request = {
