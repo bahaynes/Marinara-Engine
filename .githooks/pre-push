@@ -28,7 +28,9 @@ if command -v flock >/dev/null 2>&1; then
   export MARINARA_SUITE_LOCKED=1
 fi
 # MARINARA_REGRESSION_CONCURRENCY sets the regression workers (default: at most 8, see scripts/run-regressions.mjs).
-{ pnpm check && pnpm regression -- ${MARINARA_REGRESSION_CONCURRENCY:+--concurrency "$MARINARA_REGRESSION_CONCURRENCY"}; } 9>&- || exit 1
+# `pnpm check` leaves a client build; with one, unknown API routes answer differently and startup-sequence fails
+# (upstream runs its regressions without one, and so does the nightly).
+{ pnpm check && rm -f packages/client/dist/index.html && pnpm regression -- ${MARINARA_REGRESSION_CONCURRENCY:+--concurrency "$MARINARA_REGRESSION_CONCURRENCY"}; } 9>&- || exit 1
 if [ -z "$(git status --porcelain --untracked-files=no)" ]; then
   mkdir -p "$(dirname "$validated")" && echo "$tree" >> "$validated"
 fi
