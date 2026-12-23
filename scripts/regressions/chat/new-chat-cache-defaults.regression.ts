@@ -5,6 +5,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// custom-mods: these check the fork's own new-chat defaults, which the runner turns off for upstream's tests.
+delete process.env.MARINARA_UPSTREAM_CHAT_DEFAULTS;
+
 const dataDir = mkdtempSync(join(tmpdir(), "marinara-new-chat-defaults-"));
 process.env.DATA_DIR = dataDir;
 process.env.FILE_STORAGE_DIR = join(dataDir, "storage");
