@@ -1565,6 +1565,155 @@ def repair_types(log):
     return errors, changed
 
 
+# --- Test repair: when only a few regressions fail after the rebase, a model in an OpenCode sandbox finds out why and
+# fixes them. pnpm check and the whole suite then run again; test edits are a commit of their own, shown in the report.
+TEST_REPAIR_MAX = int(os.environ.get("MARINARA_REBASE_TEST_REPAIR_MAX", "0"))  # most failing files it takes on; 0: off
+TEST_REPAIR_STEPS = int(os.environ.get("MARINARA_REBASE_TEST_REPAIR_STEPS", "40"))
+TEST_REPAIR_TIMEOUT = int(os.environ.get("MARINARA_REBASE_TEST_REPAIR_TIMEOUT", "1200"))
+TEST_REPAIR_ROUNDS = 2  # the first try, then one follow-up that says what is still wrong
+TEST_REPAIRED = "TEST REPAIR"
+TEST_DIR = "scripts/regressions/"
+REPAIRABLE = re.compile(r"packages/[^/]+/src/.+|scripts/regressions/.+")
+TEST_REPAIR_RULES = [("*", "*", "deny"), ("read", "*", "allow"), ("glob", "*", "allow"), ("grep", "*", "allow"),
+                     ("read", "*.env*", "deny"), ("edit", "packages/*/src/*", "allow"), ("edit", f"{TEST_DIR}*", "allow"),
+                     *(("shell", f"git {c} *", "allow") for c in ("status", "diff", "log", "show", "grep", "blame")),
+                     ("shell", f"node scripts/run-regressions.mjs --filter {TEST_DIR}*", "allow"),
+                     ("shell", "pnpm build:shared", "allow"), ("external_directory", "*", "deny")]
+TEST_REPAIR_PROMPT = """This repository is a fork whose commits were just rebased onto a newer upstream. The build and type check pass, but these regression files fail:
+{files}
+
+Find the cause, then fix it with the smallest edit.
+- Upstream is commit {upstream}. `git diff {upstream} HEAD -- <path>` shows what the fork changes in a file; `git log {old}..{upstream} -- <path>` shows what upstream did since the last rebase.
+- First work out which side is wrong. If the fork's code broke, or upstream changed something the fork's code relied on, fix the code under packages/*/src. If the fork changes a behaviour or default on purpose and the test assumes upstream's, set up that one test so it checks the same thing as before under the fork's behaviour.
+- Never weaken a test: no removed or loosened assertions, no skipped cases, no longer timeouts to hide a failure. Never remove or disable a fork feature.
+- You can edit only packages/*/src and {tests}. Shell commands are limited to git status/diff/log/show/grep/blame, `pnpm build:shared` (needed after an edit in packages/shared), and one plain command per call, no pipes:
+  node scripts/run-regressions.mjs --filter <test file>
+- You have {steps} steps, and each tool call takes one. Make your edit within the first {half}: once you can name the cause, stop reading and fix it.
+- Run each failing file again after your edit. If you can't find a proper fix, undo your edits and say what you found.
+Finish with two or three plain sentences: the cause, and what you changed.
+
+Test output (the end of each file's run):
+{output}"""
+
+
+def failed_regressions(tail):
+    """The failing files named at the end of a suite's output, or [] when it names fewer than it counts."""
+    files = re.findall(r"^Regression not passed \([^)]*\): (\S+)$", tail, re.M)
+    count = re.search(r"^Regression summary: .*?(\d+) failed", tail, re.M)
+    return files if count and int(count[1]) == len(files) else []
+
+
+def refused_test_edits(paths):
+    """Why the model's edits can't be taken, or None."""
+    outside = [p for p in paths if not REPAIRABLE.fullmatch(p)]
+    if outside:
+        return f"it changed files it may not touch: {', '.join(outside)}"
+    for p in paths:
+        old, new = git("show", f"HEAD:{p}", check=False).stdout, read_if_exists(p)
+        if new is None:
+            return f"it deleted {p}"
+        if p.startswith(TEST_DIR):
+            for what, pat, worse in (("assertions", r"\bassert\b\s*[.(]", lambda a, b: b < a), ("skips", r"\bskip\b", lambda a, b: b > a)):
+                a, b = len(re.findall(pat, old)), len(re.findall(pat, new))
+                if worse(a, b):
+                    return f"it went from {a} to {b} {what} in {p}"
+    return None
+
+
+def repair_tests(files, old_base, upstream, log):
+    """Lets a model fix a few failing regressions. True when they pass and the edits are committed; otherwise the tree
+    is as it was. The second value says what happened, for the report."""
+    started = time.time()
+    rerun = lambda f: run(["node", "scripts/run-regressions.mjs", "--isolated", "--filter", f], 900)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        first = dict(zip(files, pool.map(rerun, files)))
+    failing = {f: tail for f, (ok, tail) in first.items() if not ok}
+    if not failing:
+        return False, f"{TEST_REPAIRED} not needed: {', '.join(files)} passed when run again, so the failure is not a steady one."
+    rules = [{"action": a, "resource": r, "effect": e} for a, r, e in TEST_REPAIR_RULES]
+    config = {"providers": {"nanogpt": {"name": "NanoGPT", "package": "@opencode/ai/providers/openai-compatible",
+                                        "settings": {"baseURL": REPAIR_URL.removesuffix("/chat/completions"),
+                                                     "apiKey": "{env:NANOGPT_INFERENCE_TOKEN}"},
+                                        "models": {REPAIR_MODEL: {"name": REPAIR_MODEL, "limit": {"context": 131072, "output": 16384}}}}},
+              "permissions": rules, "agents": {"build": {"steps": TEST_REPAIR_STEPS}}}
+    env = dict(agent_env(), OPENCODE_CONFIG_CONTENT=json.dumps(config), NANOGPT_INFERENCE_TOKEN=repair_key() or "")
+    prompt = TEST_REPAIR_PROMPT.format(files="\n".join(f"- {f}" for f in failing), upstream=upstream[:12], old=old_base[:12],
+                                       tests=TEST_DIR, steps=TEST_REPAIR_STEPS, half=TEST_REPAIR_STEPS // 2, output="\n\n".join(f"{f}:\n{t}" for f, t in failing.items()))
+    head, turns, used, said, session, changed = out("rev-parse", "HEAD"), 0, 0, "", None, set()
+    for _ in range(TEST_REPAIR_ROUNDS):
+        why = None
+        p = subprocess.Popen(["bash", "-c", 'cd -- "$1" && shift && exec "$@"', "marinara-rebase", WORK, OPENCODE_BIN, "run", "--standalone",
+                              "--archived", "--auto", "--format", "json", "--model", f"nanogpt/{REPAIR_MODEL}",
+                              *(["--session", session] if session else ["--title", "nightly test repair"]), prompt],
+                             cwd=WORK, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        try:
+            events = p.communicate(timeout=TEST_REPAIR_TIMEOUT)[0]
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            events, why = p.communicate()[0], f"it did not finish within {TEST_REPAIR_TIMEOUT // 60} minutes"
+        with open(CLAUDE_LOG, "a", encoding="utf-8") as logf:
+            logf.write(json.dumps({"test_repair": list(failing), "model": REPAIR_MODEL, "prompt": prompt[-3000:]}) + "\n" + events)
+        for line in events.splitlines():
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            session, part = ev.get("sessionID") or session, ev.get("part") or {}
+            if ev.get("type") == "text":
+                said = part.get("text") or said
+            elif ev.get("type") == "step_finish":
+                turns += 1
+                tokens = part.get("tokens") or {}
+                used += (tokens.get("input") or 0) + ((tokens.get("cache") or {}).get("read") or 0)
+        changed = set(filter(None, git("diff", "--name-only", "HEAD").stdout.splitlines()
+                             + git("ls-files", "--others", "--exclude-standard").stdout.splitlines()))
+        if why or p.returncode:
+            why = why or f"OpenCode exited {p.returncode}"
+            break
+        why, output = (None if changed else "it changed nothing") or refused_test_edits(sorted(changed)), ""
+        if not why:
+            subprocess.run(["pnpm", "exec", "prettier", "--write", *sorted(changed)], cwd=WORK, env=ENV, capture_output=True, timeout=600)
+            if any(f.startswith("packages/shared/") for f in changed):
+                run(["pnpm", "build:shared"], 900)
+            with concurrent.futures.ThreadPoolExecutor() as pool:
+                still = {f: t for f, (ok, t) in zip(failing, pool.map(rerun, failing)) if not ok}
+            why, output = f"{', '.join(still)} still fail(s)" if still else None, "\n\n".join(still.values())
+        if not why or not session:
+            break
+        prompt = (f"Not done yet: {why}. The same rules hold and you have {TEST_REPAIR_STEPS} new steps. Make the fix you described now, or"
+                  " correct it, run the failing file again, and finish with two or three plain sentences: the cause, and what you"
+                  f" changed.\n\n{output}")
+    diff = git("diff", "HEAD", check=False).stdout[-20000:]
+    summary = (f"{TEST_REPAIRED} by {REPAIR_MODEL} ({turns} turns, {used:,} input tokens): " + (f"not used, {why}." if why else "used.")
+               + f" It said:\n\n{said.strip() or '(nothing)'}")
+    log.append({"files": sorted(changed) or list(failing), "commit": "test repair after the rebase", "hunks": 0,
+                "secs": round(time.time() - started), "turns": turns, "summary": summary, "diff": diff})
+    if why:
+        git("reset", "-q", "--hard", head)
+        git("clean", "-fdq")
+        return False, f"{TEST_REPAIRED} not used: {why}."
+    git("add", "-A")
+    tests = {f for f in changed if f.startswith(TEST_DIR)}
+    for what, paths in (("app code", changed - tests), ("TEST EDITS", tests)):
+        if paths:
+            commit_files(f"nightly: {what} from the test repair after the rebase\n\n{said.strip()}", paths)
+    return True, f"{TEST_REPAIRED}: {', '.join(failing)} fixed by {REPAIR_MODEL}, see the report"
+
+
+def engine_gates():
+    """pnpm check, then the full regression suite. Returns (passed, output tail, whether the suite is what failed)."""
+    ok, tail = run(["pnpm", "check"], 3600)
+    if not ok:
+        return False, tail, False
+    # Upstream runs its regressions with no client build; with one, unknown API routes answer differently.
+    if os.path.exists(f"{WORK}/packages/client/dist/index.html"):
+        os.remove(f"{WORK}/packages/client/dist/index.html")
+    workers = os.environ.get("MARINARA_REGRESSION_CONCURRENCY")  # caps the workers to run cooler
+    # --isolated: pushes share processes between files, so a file that only passes after another shows up here.
+    ok, tail = run(["pnpm", "regression", "--", "--isolated"] + (["--concurrency", workers] if workers else []), 3600)
+    return ok, tail, not ok
+
+
 def rebase(onto, model, log):
     lock = set()  # generated files hit by a conflict: upstream's copy now, regenerated after pnpm install
     r = git("rebase", "--empty=drop", onto, check=False)
@@ -1795,6 +1944,8 @@ def format_discord(status, deployed, up, new_up, log, changed, tests):
     review = sum(REVIEW_MERGE in l for h in log for l in h["summary"].splitlines())
     if review:
         bullets.append(f"• **Merges to check:** {review}, marked CHECK THIS MERGE in the report")
+    bullets += [f"• **{h['summary'].splitlines()[0].split(' It said:')[0]}** The edits are in the report"
+                for h in log if h["summary"].startswith(TEST_REPAIRED)]
     if deployed:
         bullets.append(f"• **Deploy:** {deployed}")
     if stopped:
@@ -1911,17 +2062,24 @@ def main():
             suite_lock = open(f"{CACHE}/suite.lock", "w")
             fcntl.flock(suite_lock, fcntl.LOCK_EX)
             ENV["MARINARA_SUITE_LOCKED"] = "1"
-            if ok: ok, tail = run(["pnpm", "check"], 3600)
             try:  # a stray empty one (left by a sandbox) makes the tests' temp folders look like a Git checkout
                 os.rmdir("/tmp/.git")
             except OSError:
                 pass  # none there, or not empty: not ours to remove
-            # Upstream runs its regressions with no client build; with one, unknown API routes answer differently.
-            if os.path.exists(f"{WORK}/packages/client/dist/index.html"):
-                os.remove(f"{WORK}/packages/client/dist/index.html")
-            workers = os.environ.get("MARINARA_REGRESSION_CONCURRENCY")  # caps the workers to run cooler
-            # --isolated: pushes share processes between files, so a file that only passes after another shows up here.
-            if ok: ok, tail = run(["pnpm", "regression", "--", "--isolated"] + (["--concurrency", workers] if workers else []), 3600)
+            if ok:
+                ok, tail, suite_failed = engine_gates()
+                failed = failed_regressions(tail) if suite_failed else []
+                if 0 < len(failed) <= TEST_REPAIR_MAX and repair_key():
+                    try:
+                        repaired, note = repair_tests(failed, old_base, reached, log)
+                    except Exception as e:
+                        repaired, note = False, f"{TEST_REPAIRED} failed: {e}"
+                        git("reset", "-q", "--hard")
+                        git("clean", "-fdq")
+                    if repaired:
+                        ok, tail, _ = engine_gates()
+                    else:
+                        tail += f"\n{note}"
             suite_lock.close()
         if ok:
             open(VALIDATED, "a").write(out("rev-parse", "HEAD^{tree}") + "\n")
