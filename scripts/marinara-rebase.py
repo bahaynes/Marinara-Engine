@@ -337,7 +337,7 @@ def upstream_deleted_lines(out, h):
     """Indexes of the lines in out that are the common ancestor's lines, kept as-is by the fork and removed by
     upstream, found by position (base <-> fork <-> out alignment), not by text, so a new fork line that happens to
     read like deleted code stays. Also names a new fork line whose innermost open bracket was opened by a deleted
-    line: the fork changed code inside something upstream removed, a real conflict, not something to tidy."""
+    line: the fork changed code inside something upstream removed or rewrote. Nothing is dropped then; see REVIEW_MERGE."""
     s = lambda text: [l.strip() for l in text.splitlines()]
     base, fork, head = s(h["base"]), s(h["fork"]), s(h["head"])
     fork_base = same_lines(base, fork)
@@ -356,6 +356,23 @@ def upstream_deleted_lines(out, h):
                 stack.pop()
     out_fork = same_lines(fork, [l.strip() for l in out])
     return {o for o, f in out_fork.items() if f in gone}, ""
+
+
+# The fork changed code inside a block upstream deleted or rewrote. These used to be refused whatever the answer was
+# (2026-12-23: four right answers for security-headers.ts). Now only the fallback model is asked, the checks below and
+# the suite judge its answer, and the report asks for a look.
+REVIEW_MERGE = "CHECK THIS MERGE: the fork changed code inside a block upstream rewrote"
+
+
+def fork_edit_lost(h, resolved):
+    """A word the fork's side uses more often than the ancestor, and the resolution no more often than upstream: the
+    fork's edit went missing. Counts, because an edit can be one word that also stands elsewhere (`blob:`)."""
+    count = lambda text, word: len(re.findall(rf"(?<![\w$]){re.escape(word)}(?![\w$])", text))
+    for word in dict.fromkeys(re.findall(r"[\w$]+", h["fork"])):
+        base, head = count(h["base"], word), count(h["head"], word)
+        if count(h["fork"], word) > base >= head and count(resolved, word) <= head:
+            return word
+    return None
 
 
 # Keywords that alone do not make a line the fork's own (`import {`, `} from`, `return (`): not checked for revival.
@@ -437,12 +454,13 @@ def extract_resolved_hunk(reply, lines=None, h=None):
         resolved = "".join(out)
     # Three-way rule per line: a line in BASE and FORK but gone from HEAD is an upstream deletion the fork left
     # alone, so it stays deleted. The model kept such lines (imports upstream had moved, 2026-12-17 replay).
-    deleted = 0
+    deleted, inside = 0, ""
     if h is not None and h.get("base"):
         out = resolved.splitlines(keepends=True)
         drop, inside = upstream_deleted_lines(out, h)
-        if inside:
-            return None, None, ("the fork changed code inside a block upstream deleted (" + inside + "): a real conflict")
+        if inside and (word := fork_edit_lost(h, resolved)):
+            return None, None, (f"the fork's change is missing: FORK adds {word!r} (in or near {inside}) and the block does"
+                                " not. Apply that change to upstream's current code, where it has the same effect")
         deleted = len(drop)
         resolved = "".join(l for i, l in enumerate(out) if i not in drop)
     # Both sides leave the same brackets open for the code after the block to close; a resolution that doesn't
@@ -508,6 +526,8 @@ def extract_resolved_hunk(reply, lines=None, h=None):
     summary = sm.group(1).strip() if sm else ""
     if trimmed or repeated:
         summary += f" [script dropped {trimmed + repeated} line(s) that repeat the code next to the block]"
+    if inside:
+        summary = f"{REVIEW_MERGE}. {summary}"
     if deleted:
         summary += f" [script dropped {deleted} line(s) upstream deleted and the fork left unchanged]"
     return summary, resolved, None
@@ -867,6 +887,10 @@ def resolve_text_stop(paths, commit, model, log, before, total_hunks):
         logf.write(json.dumps({"resolver": "hunk-direct", "stop": commit.splitlines()[0], "paths": paths, "hunks": total_hunks, "model": model}) + "\n")
         for path in paths:
             askers = [] if LOCAL_OUTAGE else [(model, lambda m: call_local_llm(m, model))]
+            if any(upstream_deleted_lines([], h)[1] for h in parse_conflict_hunks(before[path]) or []):
+                askers = []  # the local model got the one of these on record wrong four times out of four
+                if not (FALLBACK_MODEL and repair_key()):
+                    raise RuntimeError(f"{path}: the fork changed code inside a block upstream rewrote, and no fallback model is set")
             if FALLBACK_MODEL and repair_key():
                 askers.append((FALLBACK_MODEL, call_fallback_llm))
             if not askers:
@@ -1768,6 +1792,9 @@ def format_discord(status, deployed, up, new_up, log, changed, tests):
     dropped = [l[2:] for h in log for l in h["summary"].splitlines() if DROPPED_EDIT in l]
     if dropped:
         bullets.append(f"• **Fork edits dropped with upstream's deleted code:** {len(dropped)}, listed in the report")
+    review = sum(REVIEW_MERGE in l for h in log for l in h["summary"].splitlines())
+    if review:
+        bullets.append(f"• **Merges to check:** {review}, marked CHECK THIS MERGE in the report")
     if deployed:
         bullets.append(f"• **Deploy:** {deployed}")
     if stopped:
