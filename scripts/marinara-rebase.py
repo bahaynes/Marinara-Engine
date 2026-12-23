@@ -222,6 +222,7 @@ HUNK_SYSTEM = """You resolve a single git diff3 merge conflict hunk during a reb
 Rules:
 1. Compare UPSTREAM (HEAD) vs COMMON ANCESTOR (BASE): preserve EVERY upstream addition, rename, refactor, or formatting change unless the fork commit explicitly replaces it.
 2. Compare FORK (REBASE_HEAD) vs COMMON ANCESTOR (BASE): apply the fork commit's intent cleanly on top of UPSTREAM (HEAD).
+   When upstream split or generalised the code the fork changed (one value became several, or a shared helper with parameters), apply the fork's change only where it covers what the old code covered, not to the shared part or the new variants.
 3. Never duplicate an object key, import, or array/Set entry that already exists in CONTEXT BEFORE, CONTEXT AFTER, or UPSTREAM (HEAD).
 4. Output ONLY the replacement lines for the conflict block itself (do NOT repeat CONTEXT BEFORE or CONTEXT AFTER, and leave ZERO conflict markers).
 5. Use this exact output format:
@@ -359,8 +360,8 @@ def upstream_deleted_lines(out, h):
 
 
 # The fork changed code inside a block upstream deleted or rewrote. These used to be refused whatever the answer was
-# (2026-12-23: four right answers for security-headers.ts). Now only the fallback model is asked, the checks below and
-# the suite judge its answer, and the report asks for a look.
+# (2026-12-23: four right answers for security-headers.ts). Now the checks below and the suite judge the answer, and the
+# report asks for a look.
 REVIEW_MERGE = "CHECK THIS MERGE: the fork changed code inside a block upstream rewrote"
 
 
@@ -887,11 +888,7 @@ def resolve_text_stop(paths, commit, model, log, before, total_hunks):
         logf.write(json.dumps({"resolver": "hunk-direct", "stop": commit.splitlines()[0], "paths": paths, "hunks": total_hunks, "model": model}) + "\n")
         for path in paths:
             askers = [] if LOCAL_OUTAGE else [(model, lambda m: call_local_llm(m, model))]
-            if any(upstream_deleted_lines([], h)[1] for h in parse_conflict_hunks(before[path]) or []):
-                askers = []  # the local model got the one of these on record wrong four times out of four
-                if not (FALLBACK_MODEL and repair_key()):
-                    raise RuntimeError(f"{path}: the fork changed code inside a block upstream rewrote, and no fallback model is set")
-            if FALLBACK_MODEL and repair_key():
+            if fallback_ready():
                 askers.append((FALLBACK_MODEL, call_fallback_llm))
             if not askers:
                 raise Outage(LOCAL_OUTAGE[0])
@@ -957,7 +954,7 @@ def resolve_stop(paths, commit, model, log):
         try:
             wait_idle()
         except Outage as e:
-            if has_tree_conflict or not (FALLBACK_MODEL and repair_key()):
+            if has_tree_conflict or not fallback_ready():
                 raise
             LOCAL_OUTAGE.append(str(e))
     if not has_tree_conflict and model.startswith("llama-backend/") and os.environ.get("MARINARA_REBASE_USE_OPENCODE") != "1":
@@ -1265,12 +1262,11 @@ def refactor_steps(old_base, up, fork):
 # model, one file at a time, for at most REPAIR_ROUNDS rounds. pnpm check and the regression suite still gate it.
 REPAIR_ROUNDS = int(os.environ.get("MARINARA_REBASE_REPAIR_ROUNDS", "3"))
 REPAIR_MAX_FILES = int(os.environ.get("MARINARA_REBASE_REPAIR_MAX_FILES", "8"))  # per round
-REPAIR_URL = os.environ.get("MARINARA_REBASE_REPAIR_URL", "https://nano-gpt.com/api/v1/chat/completions")
-REPAIR_MODEL = os.environ.get("MARINARA_REBASE_REPAIR_MODEL", "z-ai/glm-5.3")  # never 5.2: it bills more quota
-# Resolves the conflicts the local model can't, or all of them when the GPU is busy; empty turns that off.
-FALLBACK_MODEL = os.environ.get("MARINARA_REBASE_FALLBACK_MODEL", REPAIR_MODEL)
-FALLBACK_TIMEOUT = int(os.environ.get("MARINARA_REBASE_FALLBACK_TIMEOUT", "120"))
-REPAIR_KEY_ENV = ("NANOGPT_INFERENCE_TOKEN", f"{ROOT_DIR}/marinara/.env")
+# What the local model can't settle goes to Claude on Ben's subscription, never to NanoGPT: coding burned the weekly
+# tokens Erin's agents run on (2026-12-23). An alias, so it follows the newest Sonnet. Empty turns the fallback off.
+FALLBACK_MODEL = os.environ.get("MARINARA_REBASE_FALLBACK_MODEL", "sonnet")
+FALLBACK_TIMEOUT = int(os.environ.get("MARINARA_REBASE_FALLBACK_TIMEOUT", "300"))
+CLAUDE_BIN = os.environ.get("MARINARA_REBASE_CLAUDE_BIN", "/home/bah/.npm-global/bin/claude")
 TYPECHECK = {
     "engine": [["pnpm", "build:shared"], ["pnpm", "--filter", "@marinara-engine/server", "exec", "tsc", "--noEmit"],
                ["pnpm", "--filter", "@marinara-engine/client", "exec", "tsc", "--noEmit"]],
@@ -1288,41 +1284,33 @@ replacement lines
 <<<END>>>"""
 
 
-def repair_key():
-    name, path = REPAIR_KEY_ENV
-    if os.environ.get(name):
-        return os.environ[name].strip()
-    for line in open(path, encoding="utf-8", errors="ignore") if os.path.exists(path) else []:
-        if line.startswith(name + "="):
-            return line.split("=", 1)[1].strip()
-    return None
+def fallback_ready():
+    return bool(FALLBACK_MODEL) and os.path.exists(CLAUDE_BIN)
 
 
-def call_nanogpt(messages, model, max_tokens, timeout):
-    """Returns (content, usage, finish reason), like call_local_llm."""
-    payload = json.dumps({"model": model, "messages": messages, "temperature": 0.1, "max_tokens": max_tokens}).encode()
-    req = urllib.request.Request(REPAIR_URL, data=payload, method="POST", headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {repair_key()}"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.loads(resp.read().decode())
-    choice = (data.get("choices") or [{}])[0]
-    return (choice.get("message") or {}).get("content") or "", data.get("usage") or {}, choice.get("finish_reason") or ""
-
-
-def call_repair_llm(messages):
-    return call_nanogpt(messages, REPAIR_MODEL, 4096, HUNK_TIMEOUT)[:2]
+def claude_command(*args):
+    """Claude Code without Ben's settings, hooks, CLAUDE.md or MCP servers, and an environment that can't switch it
+    from his subscription to an API key."""
+    return ([CLAUDE_BIN, "-p", "--model", FALLBACK_MODEL, "--setting-sources", "", "--strict-mcp-config",
+             "--no-session-persistence", *args],
+            {k: v for k, v in ENV.items() if not k.startswith(("ANTHROPIC_", "CLAUDE"))})
 
 
 def call_fallback_llm(messages):
-    for tries_left in (2, 1, 0):  # one stalled connection would otherwise end the night
-        try:
-            return call_nanogpt(messages, FALLBACK_MODEL, 32768, FALLBACK_TIMEOUT)
-        except (OSError, ValueError) as e:
-            if isinstance(e, urllib.error.HTTPError) and e.code not in (408, 429, 500, 502, 503, 504):
-                raise RuntimeError(f"{FALLBACK_MODEL}: HTTP {e.code} {e.read().decode(errors='replace')[-300:]}")
-            if not tries_left:
-                raise Outage(f"{FALLBACK_MODEL} unreachable: {e}")
-            time.sleep(20)
+    """One Claude reply without tools. Returns (content, usage, finish reason), like call_local_llm."""
+    system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+    turns = [m for m in messages if m["role"] != "system"]
+    prompt = turns[0]["content"] if len(turns) == 1 else "\n\n".join(
+        f"<{m['role']}_turn>\n{m['content']}\n</{m['role']}_turn>" for m in turns) + "\n\nAnswer the last user turn."
+    cmd, env = claude_command("--tools", "", "--system-prompt", system, "--output-format", "json")
+    try:
+        r = subprocess.run(cmd, cwd=CACHE, env=env, input=prompt, capture_output=True, text=True, timeout=FALLBACK_TIMEOUT)
+        data = json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        raise Outage(f"Claude ({FALLBACK_MODEL}) gave no answer: {str(e)[-300:]}")
+    if data.get("is_error"):  # a used-up limit or an expired login: the next run tries the same inputs again
+        raise Outage(f"Claude ({FALLBACK_MODEL}): {str(data.get('result'))[-300:]}")
+    return data.get("result") or "", data.get("usage") or {}, data.get("stop_reason") or ""
 
 
 def fix_import_paths(errors):
@@ -1542,15 +1530,24 @@ def repair_types(log):
                                     "", "Where the unknown names are exported:" if hints else "", *hints, "",
                                     "The fork's changes to this file relative to upstream (unified diff):", fork_diff or "(none)",
                                     "", "File excerpt (line numbers are not part of the file):", *excerpt])
-                turns += 1
-                try:
-                    reply, usage = call_repair_llm([{"role": "system", "content": REPAIR_SYSTEM}, {"role": "user", "content": prompt}])
-                except Exception as e:
-                    reply, usage = "", {"error": str(e)}
-                with open(CLAUDE_LOG, "a", encoding="utf-8") as logf:
-                    logf.write(json.dumps({"repair": f, "errors": len(errs), "usage": usage, "reply": reply[-3000:]}) + "\n")
-                if apply_edits(f, reply) and not validate_resolved_file(f):
-                    fixed.add(f)
+                before = read_if_exists(f)
+                # The local model has the first round; errors its edits leave, or that it can't edit, go to Claude.
+                askers = [(OPENCODE_MODEL, lambda m: call_local_llm(m, OPENCODE_MODEL))] if model_rounds == 1 and not LOCAL_OUTAGE else []
+                for name, ask in askers + ([(FALLBACK_MODEL, call_fallback_llm)] if fallback_ready() else []):
+                    turns += 1
+                    try:
+                        reply, usage, _ = ask([{"role": "system", "content": REPAIR_SYSTEM}, {"role": "user", "content": prompt}])
+                    except Exception as e:
+                        reply, usage = "", {"error": str(e)}
+                        if name == OPENCODE_MODEL and isinstance(e, Outage):
+                            LOCAL_OUTAGE.append(str(e))
+                    with open(CLAUDE_LOG, "a", encoding="utf-8") as logf:
+                        logf.write(json.dumps({"repair": f, "model": name, "errors": len(errs), "usage": usage, "reply": reply[-3000:]}) + "\n")
+                    if apply_edits(f, reply) and not validate_resolved_file(f):
+                        fixed.add(f)
+                        break
+                    if before is not None:  # an edit that broke the syntax must not stand
+                        open(os.path.join(WORK, f), "w", encoding="utf-8").write(before)
         if not fixed:
             break
         changed |= fixed
@@ -1559,18 +1556,17 @@ def repair_types(log):
         subprocess.run(["pnpm", "exec", "prettier", "--write", *sorted(changed)], cwd=WORK, env=ENV, capture_output=True, timeout=600)
         log.append({"files": sorted(changed), "commit": "type check after the rebase", "hunks": 0,
                     "secs": round(time.time() - started), "turns": turns,
-                    "summary": f"Fixed type errors in {len(changed)} file(s) ({REPAIR_MODEL} for what imports alone did not fix)."
+                    "summary": f"Fixed type errors in {len(changed)} file(s) ({OPENCODE_MODEL}, then Claude, for what imports alone did not fix)."
                                + (f" {len(errors)} error(s) left." if errors else ""),
                     "diff": git("diff", "--", *sorted(changed), check=False).stdout[-20000:]})
     return errors, changed
 
 
-# --- Test repair: when only a few regressions fail after the rebase, a model in an OpenCode sandbox finds out why and
-# fixes them. pnpm check and the whole suite then run again; test edits are a commit of their own, shown in the report.
+# --- Test repair: when only a few regressions fail after the rebase, the local model in an OpenCode sandbox, then
+# Claude with the same limits, finds out why and fixes them. pnpm check and the whole suite then run again; test edits are a commit of their own, shown in the report.
 TEST_REPAIR_MAX = int(os.environ.get("MARINARA_REBASE_TEST_REPAIR_MAX", "0"))  # most failing files it takes on; 0: off
 TEST_REPAIR_STEPS = int(os.environ.get("MARINARA_REBASE_TEST_REPAIR_STEPS", "40"))
 TEST_REPAIR_TIMEOUT = int(os.environ.get("MARINARA_REBASE_TEST_REPAIR_TIMEOUT", "1200"))
-TEST_REPAIR_ROUNDS = 2  # the first try, then one follow-up that says what is still wrong
 TEST_REPAIRED = "TEST REPAIR"
 TEST_DIR = "scripts/regressions/"
 REPAIRABLE = re.compile(r"packages/[^/]+/src/.+|scripts/regressions/.+")
@@ -1630,61 +1626,67 @@ def repair_tests(files, old_base, upstream, log):
     failing = {f: tail for f, (ok, tail) in first.items() if not ok}
     if not failing:
         return False, f"{TEST_REPAIRED} not needed: {', '.join(files)} passed when run again, so the failure is not a steady one."
-    rules = [{"action": a, "resource": r, "effect": e} for a, r, e in TEST_REPAIR_RULES]
-    config = {"providers": {"nanogpt": {"name": "NanoGPT", "package": "@opencode/ai/providers/openai-compatible",
-                                        "settings": {"baseURL": REPAIR_URL.removesuffix("/chat/completions"),
-                                                     "apiKey": "{env:NANOGPT_INFERENCE_TOKEN}"},
-                                        "models": {REPAIR_MODEL: {"name": REPAIR_MODEL, "limit": {"context": 131072, "output": 16384}}}}},
-              "permissions": rules, "agents": {"build": {"steps": TEST_REPAIR_STEPS}}}
-    env = dict(agent_env(), OPENCODE_CONFIG_CONTENT=json.dumps(config), NANOGPT_INFERENCE_TOKEN=repair_key() or "")
+    # The local provider is the one every other agent run uses; only the permissions and the step limit differ.
+    local = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])["provider"]["llama-backend"]
+    config = {"providers": {"llama-backend": {"name": local["name"], "package": "@opencode/ai/providers/openai-compatible",
+                                              "settings": local["options"],
+                                              "models": {k: {"name": v["name"], "limit": v["limit"]} for k, v in local["models"].items()}}},
+              "permissions": [{"action": a, "resource": r, "effect": e} for a, r, e in TEST_REPAIR_RULES],
+              "agents": {"build": {"steps": TEST_REPAIR_STEPS}}}
+    opencode = ([OPENCODE_BIN, "run", "--standalone", "--archived", "--auto", "--format", "json", "--model", OPENCODE_MODEL,
+                 "--title", "nightly test repair"], dict(agent_env(), OPENCODE_CONFIG_CONTENT=json.dumps(config)))
+    claude = claude_command("--output-format", "stream-json", "--verbose", "--max-turns", str(TEST_REPAIR_STEPS), "--permission-mode", "dontAsk",
+                            "--tools", "Read,Grep,Glob,Edit,Bash", "--allowedTools", "Read(./**)", "Grep", "Glob", "Edit(packages/*/src/**)",
+                            f"Edit({TEST_DIR}**)", *(f"Bash({r})" for a, r, _ in TEST_REPAIR_RULES if a == "shell"),
+                            "--disallowedTools", "Read(**/.env*)")
+    tries = ([] if LOCAL_OUTAGE else [(OPENCODE_MODEL, *opencode)]) + ([("Claude " + FALLBACK_MODEL, *claude)] if fallback_ready() else [])
     prompt = TEST_REPAIR_PROMPT.format(files="\n".join(f"- {f}" for f in failing), upstream=upstream[:12], old=old_base[:12],
                                        tests=TEST_DIR, steps=TEST_REPAIR_STEPS, half=TEST_REPAIR_STEPS // 2, output="\n\n".join(f"{f}:\n{t}" for f, t in failing.items()))
-    head, turns, used, said, session, changed = out("rev-parse", "HEAD"), 0, 0, "", None, set()
-    for _ in range(TEST_REPAIR_ROUNDS):
-        why = None
-        p = subprocess.Popen(["bash", "-c", 'cd -- "$1" && shift && exec "$@"', "marinara-rebase", WORK, OPENCODE_BIN, "run", "--standalone",
-                              "--archived", "--auto", "--format", "json", "--model", f"nanogpt/{REPAIR_MODEL}",
-                              *(["--session", session] if session else ["--title", "nightly test repair"]), prompt],
-                             cwd=WORK, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    head, turns, used, said, changed, why, name = out("rev-parse", "HEAD"), 0, 0, "", set(), "no model is available", ""
+    for name, cmd, env in tries:
+        git("reset", "-q", "--hard", head)  # the second model starts clean, not from the first one's wrong turn
+        git("clean", "-fdq")
+        turns, used, said, why = 0, 0, "", None
+        p = subprocess.Popen(["bash", "-c", 'cd -- "$1" && shift && exec "$@"', "marinara-rebase", WORK, *cmd], cwd=WORK, env=env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         try:
-            events = p.communicate(timeout=TEST_REPAIR_TIMEOUT)[0]
+            events = p.communicate(prompt, timeout=TEST_REPAIR_TIMEOUT)[0]
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
             events, why = p.communicate()[0], f"it did not finish within {TEST_REPAIR_TIMEOUT // 60} minutes"
         with open(CLAUDE_LOG, "a", encoding="utf-8") as logf:
-            logf.write(json.dumps({"test_repair": list(failing), "model": REPAIR_MODEL, "prompt": prompt[-3000:]}) + "\n" + events)
+            logf.write(json.dumps({"test_repair": list(failing), "model": name}) + "\n" + events)
         for line in events.splitlines():
             try:
                 ev = json.loads(line)
             except ValueError:
                 continue
-            session, part = ev.get("sessionID") or session, ev.get("part") or {}
+            if not isinstance(ev, dict):
+                continue
+            part = ev.get("part") or {}
             if ev.get("type") == "text":
                 said = part.get("text") or said
             elif ev.get("type") == "step_finish":
                 turns += 1
                 tokens = part.get("tokens") or {}
                 used += (tokens.get("input") or 0) + ((tokens.get("cache") or {}).get("read") or 0)
+            elif ev.get("type") == "result":  # Claude Code's last line
+                said, turns, usage = ev.get("result") or said, ev.get("num_turns") or 0, ev.get("usage") or {}
+                used = sum(usage.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
         changed = set(filter(None, git("diff", "--name-only", "HEAD").stdout.splitlines()
                              + git("ls-files", "--others", "--exclude-standard").stdout.splitlines()))
-        if why or p.returncode:
-            why = why or f"OpenCode exited {p.returncode}"
-            break
-        why, output = (None if changed else "it changed nothing") or refused_test_edits(sorted(changed)), ""
+        why = why or (None if changed else "it changed nothing") or refused_test_edits(sorted(changed))
         if not why:
             subprocess.run(["pnpm", "exec", "prettier", "--write", *sorted(changed)], cwd=WORK, env=ENV, capture_output=True, timeout=600)
             if any(f.startswith("packages/shared/") for f in changed):
                 run(["pnpm", "build:shared"], 900)
             with concurrent.futures.ThreadPoolExecutor() as pool:
-                still = {f: t for f, (ok, t) in zip(failing, pool.map(rerun, failing)) if not ok}
-            why, output = f"{', '.join(still)} still fail(s)" if still else None, "\n\n".join(still.values())
-        if not why or not session:
+                still = [f for f, (ok, _) in zip(failing, pool.map(rerun, failing)) if not ok]
+            why = f"{', '.join(still)} still fail(s)" if still else None
+        if not why:
             break
-        prompt = (f"Not done yet: {why}. The same rules hold and you have {TEST_REPAIR_STEPS} new steps. Make the fix you described now, or"
-                  " correct it, run the failing file again, and finish with two or three plain sentences: the cause, and what you"
-                  f" changed.\n\n{output}")
     diff = git("diff", "HEAD", check=False).stdout[-20000:]
-    summary = (f"{TEST_REPAIRED} by {REPAIR_MODEL} ({turns} turns, {used:,} input tokens): " + (f"not used, {why}." if why else "used.")
+    summary = (f"{TEST_REPAIRED} by {name} ({turns} turns, {used:,} input tokens): " + (f"not used, {why}." if why else "used.")
                + f" It said:\n\n{said.strip() or '(nothing)'}")
     log.append({"files": sorted(changed) or list(failing), "commit": "test repair after the rebase", "hunks": 0,
                 "secs": round(time.time() - started), "turns": turns, "summary": summary, "diff": diff})
@@ -1697,7 +1699,7 @@ def repair_tests(files, old_base, upstream, log):
     for what, paths in (("app code", changed - tests), ("TEST EDITS", tests)):
         if paths:
             commit_files(f"nightly: {what} from the test repair after the rebase\n\n{said.strip()}", paths)
-    return True, f"{TEST_REPAIRED}: {', '.join(failing)} fixed by {REPAIR_MODEL}, see the report"
+    return True, f"{TEST_REPAIRED}: {', '.join(failing)} fixed by {name}, see the report"
 
 
 def engine_gates():
@@ -2069,7 +2071,7 @@ def main():
             if ok:
                 ok, tail, suite_failed = engine_gates()
                 failed = failed_regressions(tail) if suite_failed else []
-                if 0 < len(failed) <= TEST_REPAIR_MAX and repair_key():
+                if 0 < len(failed) <= TEST_REPAIR_MAX:
                     try:
                         repaired, note = repair_tests(failed, old_base, reached, log)
                     except Exception as e:
