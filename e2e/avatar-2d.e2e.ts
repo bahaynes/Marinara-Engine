@@ -7,7 +7,13 @@
 // full-body neutral sprite (else the neutral one) until the user picks another.
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { meshAvatarFiles, paintPng, solid, zipFiles } from "../scripts/regressions/fixtures/avatar-2d-fixtures.js";
+import {
+  meshAvatarFiles,
+  paintPng,
+  solid,
+  turnHeadFiles,
+  zipFiles,
+} from "../scripts/regressions/fixtures/avatar-2d-fixtures.js";
 import { chooseOption } from "./select-field.js";
 import { serveWithServerCsp } from "./server-csp-fixture.js";
 import { seedUIState } from "./ui-state-fixture.js";
@@ -128,6 +134,7 @@ async function mountRenderers(
   count = 1,
   reducedMotion = false,
   sizes: [number, number][] = [],
+  features: Record<string, boolean> = FEATURES,
 ) {
   await page.evaluate(
     async ({ module, stageModule, layersModule, ownerId, kinds, count, reducedMotion, features, sizes }) => {
@@ -188,7 +195,7 @@ async function mountRenderers(
       kinds,
       count,
       reducedMotion,
-      features: FEATURES,
+      features,
       sizes,
     },
   );
@@ -310,8 +317,8 @@ test("PNGTuber avatars do not hop with reduced motion", async ({ page }) => {
 });
 
 /** Serves a mesh avatar file for an owner. */
-async function routeMeshAvatar(page: Page, ownerId: string) {
-  const archive = zipFiles(await meshAvatarFiles({ sprites: true }));
+async function routeMeshAvatar(page: Page, ownerId: string, extra?: ReadonlyMap<string, Buffer>) {
+  const archive = zipFiles(new Map([...(await meshAvatarFiles({ sprites: true })), ...(extra ?? [])]));
   await page.route(`**/api/avatar-models/character/${ownerId}/files/mesh-avatar/avatar-e2e.mavatar`, (route) =>
     route.fulfill({ contentType: "application/octet-stream", body: archive }),
   );
@@ -385,6 +392,39 @@ test("mesh avatars load under the server's CSP and reuse their pictures when mou
     await expect.poll(painted).toBe(true);
   }
   expect(await meshPictures(), "later mounts reuse the pictures").toBe(firstMount);
+  expect(await page.evaluate(() => window.__meshProbe!.violations)).toEqual([]);
+});
+
+test("a mesh avatar's turn head looks both ways under the server's CSP, and a broken one shows the mesh", async ({
+  page,
+}) => {
+  await probeMeshAvatars(page);
+  const turn = await turnHeadFiles();
+  const kinds = await routeMeshAvatar(page, "e2e-turn", turn);
+  turn.delete("built/turn/key01.webp");
+  const brokenKinds = await routeMeshAvatar(page, "e2e-turn-broken", turn);
+  await routeSprites(page, "e2e-turn", {});
+  await routeSprites(page, "e2e-turn-broken", {});
+  await serveWithServerCsp(page);
+  await openApp(page);
+  test.skip(!(await loadMeshRenderer(page)), NO_WEBGL2);
+
+  // Idle motion on: with it off the head keeps still and faces the viewer.
+  await mountRenderers(page, MESH_RENDERER, "e2e-turn", kinds, 1, false, [[100, 200]], {
+    ...FEATURES,
+    idleMotion: true,
+  });
+  // A full turn takes a second or two of the avatar's own clock, which moves at most 50 ms per frame.
+  const centre = async (x: number) => {
+    for (let frame = 0; frame < 20; frame += 1) await step(page, { ...quiet, lookAt: { x, y: 0 } }, 50);
+    return (await step(page, { ...quiet, lookAt: { x, y: 0 } }, 50))[0]!.centre;
+  };
+  await expect.poll(() => centre(1)).toEqual([200, 0, 0, 255]);
+  await expect.poll(() => centre(-1)).toEqual([0, 200, 0, 255]);
+  await page.evaluate(() => window.__avatar2d!.renderers.forEach((renderer) => renderer.dispose()));
+
+  await mountRenderers(page, MESH_RENDERER, "e2e-turn-broken", brokenKinds);
+  await expect.poll(async () => (await step(page, quiet, 33))[0]!.painted > 1000).toBe(true);
   expect(await page.evaluate(() => window.__meshProbe!.violations)).toEqual([]);
 });
 

@@ -516,6 +516,9 @@ function readCheckedArchive(
   const head = readHead25d(entries, rig.image);
   if (head instanceof Map) for (const [name, png] of head) files.set(name, png);
   else if (head) warnings.push(head);
+  const turn = readTurnHead(entries);
+  if (turn instanceof Map) for (const [name, bytes] of turn) files.set(name, bytes);
+  else if (turn) warnings.push(turn);
   if (sprites.size === 0)
     warnings.push("This avatar has no drawn mouth or eye shapes, so simple ones are drawn for it.");
   if (files.size > RUNTIME_MAX_ENTRIES || [...files.values()].some((file) => file.length > RUNTIME_MAX_ENTRY_BYTES)) {
@@ -582,6 +585,79 @@ function readHead25d(
       error instanceof Error ? error.message : String(error),
     );
     return dropped;
+  }
+}
+
+const TURN_MAX_KEYS = 48;
+
+/** Optional turn head (`built/turn/`, mesh-avatar-studio's homeserver/turnhead; played by turn-avatar.ts). Kept only
+ *  when complete: every size and index the player uploads to the graphics card is checked here. Returns the files
+ *  to keep, a warning, or null when the archive has none. */
+function readTurnHead(
+  entries: Map<string, { read(maxBytes: number): Buffer; size: number }>,
+): Map<string, Buffer> | string | null {
+  const entry = entries.get("built/turn/turn.json");
+  if (!entry) return null;
+  try {
+    const { bytes, value } = readJson(entry, "built/turn/turn.json");
+    const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+    const numbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every(finite);
+    const size = (v: unknown): v is [number, number] =>
+      numbers(v, 2) && v.every((side) => Number.isInteger(side) && side > 0 && side <= 2048);
+    const n = value.keys as number;
+    if (value.format !== "mesh-avatar-turn" || value.version !== 1 || !finite(value.front)) throw new Error("header");
+    if (!Number.isInteger(n) || n < 2 || n > TURN_MAX_KEYS || !numbers(value.pos, n)) throw new Error("keys");
+    if (!size(value.size) || !size(value.flow)) throw new Error("size");
+    const [width, height] = value.size;
+    const box = (v: unknown) => {
+      const part = v as { size?: unknown; at?: unknown } | null;
+      if (!part || !size(part.size) || !Array.isArray(part.at) || part.at.length !== n) throw new Error("patches");
+      if (!part.at.every((at) => numbers(at, 2))) throw new Error("patches");
+      return part.size;
+    };
+    const mouth = box(value.mouth);
+    const eyes = box(value.eyes);
+    const mesh = value.mesh as { tri?: unknown; inner?: unknown; points?: unknown; open?: unknown }[];
+    if (!Array.isArray(mesh) || mesh.length !== n) throw new Error("mesh");
+    const first = (mesh[0]?.points as unknown[] | undefined)?.[0];
+    const count = Array.isArray(first) ? first.length / 2 : 0;
+    if (!Number.isInteger(count) || count < 3 || count > 1024) throw new Error("mesh");
+    for (const { tri, inner, points, open } of mesh) {
+      if (!Array.isArray(tri) || tri.length % 3 || tri.length > count * 6 || !finite(inner)) throw new Error("mesh");
+      if (!tri.every((t) => Number.isInteger(t) && t >= 0 && t < count)) throw new Error("mesh");
+      if (!Array.isArray(points) || points.length !== 9 || !points.every((p) => numbers(p, count * 2))) {
+        throw new Error("mesh");
+      }
+      if (!numbers(open, 9)) throw new Error("mesh");
+    }
+    const kept = new Map<string, Buffer>([["built/turn/turn.json", bytes]]);
+    const keep = (file: string, fits: (content: Buffer) => boolean) => {
+      const name = `built/turn/${file}`;
+      const content = entries.get(name)?.read(AVATAR_IMPORT_MAX_BYTES);
+      if (!content || !fits(content)) throw new Error(name);
+      kept.set(name, content);
+    };
+    const picture = (w: number, h: number) => (content: Buffer) => {
+      const found = content.toString("latin1", 8, 12) === "WEBP" ? readImageDimensionsFromBuffer(content) : null;
+      return found?.width === w && found.height === h;
+    };
+    for (let key = 0; key < n; key++) {
+      const id = String(key).padStart(2, "0");
+      keep(`key${id}.webp`, picture(width, height * 2));
+      keep(`mouth${id}.webp`, picture(mouth[0] * 9, mouth[1] * 2));
+      keep(`eyes${id}.webp`, picture(eyes[0] * 4, eyes[1]));
+    }
+    // Movement between neighbours: four half floats and one byte per cell.
+    const cells = value.flow[0] * value.flow[1] * (n - 1);
+    keep("flow.bin", (content) => content.length === cells * 9);
+    return kept;
+  } catch (error) {
+    if (error instanceof AvatarImportError && error.message === TOO_LARGE) throw error;
+    logger.warn(
+      "[avatars] Left out a .mavatar's turn head: %s",
+      error instanceof Error ? error.message : String(error),
+    );
+    return "This avatar's turning head was left out (its files are incomplete), so the mesh avatar is shown.";
   }
 }
 

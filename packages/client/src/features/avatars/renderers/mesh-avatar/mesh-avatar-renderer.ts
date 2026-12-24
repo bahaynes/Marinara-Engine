@@ -25,6 +25,7 @@ import {
   meshAvatarOverrides,
   meshAvatarSteps,
 } from "./mesh-avatar-face";
+import { mountTurnAvatar, type TurnAvatar } from "./turn-avatar";
 
 /** The first getContext call fixes these; mesh-avatar's own later call gets the same context back. */
 const CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
@@ -102,6 +103,8 @@ interface OpenedPackage {
   pkg: AvatarPackage;
   /** The package's JSON files, by the blob: URL it gave them. */
   json: Map<string, Uint8Array>;
+  /** Its turn head's files (`built/turn/`) by bare name; empty when it has none. */
+  turn: Map<string, Uint8Array>;
 }
 
 const openedPackages = new Map<string, { file: string; opened: Promise<OpenedPackage> }>();
@@ -134,7 +137,11 @@ function openOwnerPackage(owner: AvatarOwnerRef, file: string): Promise<OpenedPa
       json.set(url, content);
       packageJson.set(url, content);
     }
-    return { pkg, json };
+    const turn = new Map<string, Uint8Array>();
+    for (const [name, content] of Object.entries(files)) {
+      if (name.startsWith("built/turn/")) turn.set(name.slice("built/turn/".length), content);
+    }
+    return { pkg, json, turn };
   })();
   const entry = { file, opened };
   openedPackages.set(key, entry);
@@ -175,6 +182,7 @@ export function createAvatarRenderer(): AvatarRenderer {
   let options: AvatarRendererMountOptions | null = null;
   let shared: SharedContext | null = null;
   let avatar: MeshAvatar | null = null;
+  let turnAvatar: TurnAvatar | null = null;
   let rig: AvatarPackage["rig"] | null = null;
   let copy: CanvasRenderingContext2D | null = null;
   let fallback: AvatarRenderer | null = null;
@@ -196,6 +204,8 @@ export function createAvatarRenderer(): AvatarRenderer {
   function teardown() {
     avatar?.destroy();
     avatar = null;
+    turnAvatar?.dispose();
+    turnAvatar = null;
     if (shared) releaseSharedContext(shared, onLost);
     shared = null;
   }
@@ -298,8 +308,21 @@ export function createAvatarRenderer(): AvatarRenderer {
       shared = context;
       if (!context || !copy) return showSprites("WebGL2 is not available");
       try {
-        const { pkg } = await openOwnerPackage(mountOptions.owner, data.file);
+        const { pkg, turn } = await openOwnerPackage(mountOptions.owner, data.file);
         if (disposed || mountOptions.signal.aborted || !shared) return;
+        if (turn.has("turn.json")) {
+          try {
+            const mounted = await mountTurnAvatar(turn, mountOptions, copy, onLost);
+            if (disposed || mountOptions.signal.aborted) return mounted.dispose();
+            turnAvatar = mounted;
+            releaseSharedContext(context, onLost);
+            shared = null;
+            return;
+          } catch (error) {
+            if (disposed || mountOptions.signal.aborted || !shared) return;
+            console.warn("[avatars] The turn head could not be played; showing the mesh avatar", error);
+          }
+        }
         const created = await whileLoading(() =>
           // The speech clock's opening wins over a held vowel's own, and painted mouths open across the whole lip line.
           loadMeshAvatar(context.canvas, pkg, { manual: true, preserveMouthOpen: true, fullWidthMouth: true }),
@@ -323,7 +346,9 @@ export function createAvatarRenderer(): AvatarRenderer {
 
     update(frame, dtMs) {
       if (fallback) return fallback.update(frame, dtMs);
-      if (disposed || paused || !avatar || !options) return;
+      if (disposed || paused || !options) return;
+      if (turnAvatar) return turnAvatar.update(frame, Math.max(0, Math.min(0.05, dtMs / 1000)));
+      if (!avatar) return;
       const steps = meshAvatarSteps(dtMs);
       const drawn = steps.pop()!;
       applyFrame(
@@ -348,7 +373,8 @@ export function createAvatarRenderer(): AvatarRenderer {
       canvas.width = pixels.width;
       canvas.height = pixels.height;
       // Resizing clears the canvas, and the stage's next frame may be a while off (or paused): draw it now.
-      draw(0);
+      if (turnAvatar) turnAvatar.redraw();
+      else draw(0);
     },
 
     setPaused(value) {
