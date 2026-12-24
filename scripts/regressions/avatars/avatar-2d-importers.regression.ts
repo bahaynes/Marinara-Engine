@@ -18,6 +18,7 @@ import {
   plusSprite,
   sharp,
   solid,
+  turnBodyFiles,
   turnHeadFiles,
   zipFiles,
 } from "../fixtures/avatar-2d-fixtures.js";
@@ -523,5 +524,21 @@ console.log("avatar 2D importers regression passed");
     const { kept, validated } = await importTurn(new Map([...turn, [name, content]]));
     assert.deepEqual(kept, [], `a wrong ${name} leaves the turn head out`);
     assert.ok(validated.warnings.some((warning) => warning.includes("turning head")));
+  }
+
+  // The body it may stand on is kept whole, or left out alone: the head still plays.
+  const body = await turnBodyFiles();
+  assert.deepEqual(
+    (await importTurn(new Map([...turn, ...body]))).kept.sort(),
+    [...turn.keys(), ...body.keys()].sort(),
+  );
+  for (const [name, content] of [
+    ["built/turn/body.webp", Buffer.from("not a picture")],
+    ["built/turn/join.webp", body.get("built/turn/body.webp")!],
+    ["built/turn/body.json", Buffer.from(body.get("built/turn/body.json")!.toString().replace("64,96", "0,96"))],
+  ] as const) {
+    const { kept, validated } = await importTurn(new Map([...turn, ...body, [name, content]]));
+    assert.deepEqual(kept.sort(), [...turn.keys()].sort(), `a wrong ${name} leaves only the body out`);
+    assert.ok(validated.warnings.some((warning) => warning.includes("body was left out")));
   }
 }
