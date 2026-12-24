@@ -18,6 +18,7 @@ import {
   plusSprite,
   sharp,
   solid,
+  turnHeadFiles,
   zipFiles,
 } from "../fixtures/avatar-2d-fixtures.js";
 
@@ -504,3 +505,23 @@ tampered[nameAt] = "x".charCodeAt(0);
 await refused(mavatarImporter, "bad.mavatar", tampered, /can't be read/u, "records that disagree");
 
 console.log("avatar 2D importers regression passed");
+
+// A turn head is kept whole, or left out with a warning; the mesh avatar imports either way.
+{
+  const turn = await turnHeadFiles();
+  const importTurn = async (files: ReadonlyMap<string, Buffer>) => {
+    const bytes = zipFiles(new Map([...(await meshAvatarFiles()), ...files]));
+    const validated = await mavatarImporter.validate({ bytes, filename: "turn.mavatar", head: bytes.subarray(0, 64) });
+    return { kept: [...validated.files.keys()].filter((name) => name.startsWith("built/turn/")), validated };
+  };
+  assert.deepEqual((await importTurn(turn)).kept.sort(), [...turn.keys()].sort());
+  for (const [name, content] of [
+    ["built/turn/flow.bin", Buffer.alloc(9)],
+    ["built/turn/key01.webp", turn.get("built/turn/eyes01.webp")!],
+    ["built/turn/turn.json", Buffer.from(turn.get("built/turn/turn.json")!.toString().replace('"tri":[0', '"tri":[7'))],
+  ] as const) {
+    const { kept, validated } = await importTurn(new Map([...turn, [name, content]]));
+    assert.deepEqual(kept, [], `a wrong ${name} leaves the turn head out`);
+    assert.ok(validated.warnings.some((warning) => warning.includes("turning head")));
+  }
+}

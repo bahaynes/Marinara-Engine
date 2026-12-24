@@ -211,3 +211,43 @@ export function plusSave(sprites: Record<string, unknown>[]): Uint8Array {
     JSON.stringify(Object.fromEntries(sprites.map((sprite, index) => [String(index), sprite]))),
   );
 }
+
+/** A turn head of two plain drawings, red (looking right) and green (looking left), for `built/turn/`. */
+export async function turnHeadFiles(): Promise<Map<string, Buffer>> {
+  const [width, height, flowWidth, flowHeight] = [32, 48, 8, 12];
+  const plain = (w: number, h: number, colour: string) =>
+    sharp({ create: { width: w, height: h, channels: 3, background: colour } })
+      .webp({ lossless: true })
+      .toBuffer();
+  const drawing = async (colour: string) =>
+    sharp({ create: { width, height: height * 2, channels: 3, background: "white" } })
+      .composite([{ input: await plain(width, height, colour), left: 0, top: 0 }])
+      .webp({ lossless: true })
+      .toBuffer();
+  const triangle = [10, 30, 20, 30, 15, 40];
+  const mesh = { tri: [0, 1, 2], inner: 0, points: Array(9).fill(triangle), open: Array(9).fill(0.1) };
+  const turn = {
+    format: "mesh-avatar-turn",
+    version: 1,
+    size: [width, height],
+    keys: 2,
+    pos: [0, 10],
+    front: 5,
+    shapes: [],
+    flow: [flowWidth, flowHeight],
+    mouth: { size: [8, 8], at: Array(2).fill([12, 30]) },
+    eyes: { size: [8, 8], at: Array(2).fill([12, 10]) },
+    mesh: [mesh, mesh],
+    face: Array(2).fill([15, 33]),
+  };
+  const files = new Map<string, Buffer>([
+    ["built/turn/turn.json", Buffer.from(JSON.stringify(turn))],
+    ["built/turn/flow.bin", Buffer.alloc(flowWidth * flowHeight * 9)],
+  ]);
+  for (const [index, colour] of ["#c80000", "#00c800"].entries()) {
+    files.set(`built/turn/key0${index}.webp`, await drawing(colour));
+    files.set(`built/turn/mouth0${index}.webp`, await plain(8 * 9, 16, "black"));
+    files.set(`built/turn/eyes0${index}.webp`, await plain(8 * 4, 8, "black"));
+  }
+  return files;
+}
