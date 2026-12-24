@@ -17,6 +17,7 @@ import { resolveImageConnectionFallback } from "../generation/media-connection-f
 import { createCharactersStorage } from "../storage/characters.storage.js";
 import { createConnectionsStorage } from "../storage/connections.storage.js";
 import { parseJsonRecord } from "../../utils/large-json.js";
+import { getNpcRegistryService } from "./illustrator-npc-cast.js";
 import { generateImage } from "./image-generation.js";
 import { resolveConnectionImageDefaults, resolveConnectionImageQuality } from "./image-generation-defaults.js";
 import { loadImageGenerationUserSettings } from "./image-generation-settings.js";
@@ -31,6 +32,9 @@ export interface TrackerPortraitCharacter {
   appearance?: unknown;
   outfit?: unknown;
   mood?: unknown;
+  /** Pronouns or gender in the tracker's or registry's words ("he", "female"). */
+  gender?: unknown;
+  customFields?: unknown;
   /** The tracker row's card id, when it has a card. */
   characterId?: unknown;
 }
@@ -49,6 +53,25 @@ export async function readTrackerCardNegativeTags(
   return readImageNegativeTags(parseJsonRecord(parseJsonRecord(card.data).extensions));
 }
 
+/** The person's pronouns: the tracker row's own field or custom field, else the NPC Registry's. */
+async function trackedGender(chatId: string, character: TrackerPortraitCharacter): Promise<string> {
+  const custom = Object.entries(parseJsonRecord(character.customFields)).find(
+    ([key]) => key.trim().toLowerCase() === "gender",
+  )?.[1];
+  const own = clause(character.gender) || clause(custom);
+  if (own) return own;
+  const name = clause(character.name).toLowerCase();
+  const registry = await getNpcRegistryService()
+    ?.current(chatId)
+    .catch(() => null);
+  for (const entry of registry?.npcs.values() ?? []) {
+    if ([entry.name, ...(entry.aliases ?? [])].some((known) => known.trim().toLowerCase() === name)) {
+      return clause(entry.gender);
+    }
+  }
+  return "";
+}
+
 const clause = (value: unknown) => (typeof value === "string" ? value : "").replace(/\s+/g, " ").trim();
 
 // ponytail: a keyword guess at "not a person". It misses other creatures and a dragon described only by parts;
@@ -59,6 +82,27 @@ const HUMAN_FORM_RE = /\bhuman form\b/i;
 /** Dragons and the like: a "head and shoulders, detailed face" frame turned them into anthros. */
 export function isCreatureLooks(appearance: string): boolean {
   return CREATURE_RE.test(appearance) && !HUMAN_FORM_RE.test(appearance);
+}
+
+/** "a man" or "a woman" when the text says so plainly; anything else is "one person", never a guess. */
+export function portraitSubject(gender: unknown): string {
+  const words = clause(gender)
+    .toLowerCase()
+    .split(/[^a-z]+/u);
+  const male = words.some((word) => ["he", "him", "his", "male", "man", "boy", "masculine"].includes(word));
+  const female = words.some((word) => ["she", "her", "hers", "female", "woman", "girl", "feminine"].includes(word));
+  if (male === female) return "one person";
+  return male ? "one man" : "one woman";
+}
+
+/**
+ * custom-mods: the frame goes first. Image models weigh the start most, and a frame named only at the end lost to
+ * tracked text that describes a scene: full figures, turned heads, a second person.
+ */
+function portraitFrame(character: TrackerPortraitCharacter): string {
+  const known = portraitSubject(character.gender);
+  const subject = known === "one person" ? portraitSubject(character.appearance) : known;
+  return `Close head-and-shoulders portrait of ${subject}, alone in the picture, facing the viewer, the whole face clearly visible, simple soft background.`;
 }
 
 /**
@@ -87,10 +131,12 @@ export function buildTrackerPortraitPrompt(
   const outfit = includeOutfit ? clause(character.outfit) : "";
   const referenceLine = clause(options.referenceLine);
   return [
+    portraitFrame(character),
     `Portrait of ${name}.`,
     imageAppearance,
     extraAppearance,
-    outfit,
+    // Without a word about clothes some models draw bare shoulders.
+    outfit || "Wearing simple everyday clothes that suit them.",
     referenceLine,
     "Character portrait, head and shoulders, detailed face, high quality",
   ]
@@ -219,7 +265,11 @@ export async function generateTrackerPortrait(args: {
       kind: "portrait",
       prompt:
         promptToCompile ??
-        buildTrackerPortraitPrompt(args.character, args.includeOutfit, { referenceLine: args.referenceLine }),
+        buildTrackerPortraitPrompt(
+          { ...args.character, gender: await trackedGender(args.chatId, args.character) },
+          args.includeOutfit,
+          { referenceLine: args.referenceLine },
+        ),
       negativePrompt:
         mergeNegativePrompt(
           "",

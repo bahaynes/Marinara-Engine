@@ -703,6 +703,13 @@ try {
     "a human form keeps the person frame",
   );
   const lookOnly = buildTrackerPortraitPrompt(npc, false);
+  // custom-mods: the frame leads, and names a man or woman only when the tracker or the looks say so.
+  assert.match(lookOnly, /^Close head-and-shoulders portrait of one man, alone in the picture, facing the viewer/);
+  const frameOf = (gender: string, appearance: string) =>
+    /portrait of (one \w+)/.exec(buildTrackerPortraitPrompt({ name: "Sil", gender, appearance }, false))?.[1];
+  assert.equal(frameOf("she/her", "tall, silver hair"), "one woman");
+  assert.equal(frameOf("", "silver hair loose over his shoulders"), "one man", "read from the looks");
+  assert.equal(frameOf("they", "tall, silver hair"), "one person", "never guessed");
   const lookAndOutfit = buildTrackerPortraitPrompt(npc, true);
   assert.ok(!lookOnly.includes("tunic"), "Look leaves the outfit out");
   assert.equal(buildTrackerPortraitPrompt({ ...npc, outfit: null }, true), lookOnly, "no outfit adds nothing");
