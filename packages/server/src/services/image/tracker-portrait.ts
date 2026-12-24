@@ -14,8 +14,10 @@ import { logDebugOverride, logger } from "../../lib/logger.js";
 import { openMediaStore, type MediaStore } from "../../platform/media-store.js";
 import { npcAvatarSlug } from "../game/npc-avatar-utils.js";
 import { resolveImageConnectionFallback } from "../generation/media-connection-fallback.js";
+import { CHARACTERS_TRACKER_PORTRAIT, loadPromptWithSource } from "../prompt-overrides/index.js";
 import { createCharactersStorage } from "../storage/characters.storage.js";
 import { createConnectionsStorage } from "../storage/connections.storage.js";
+import { createPromptOverridesStorage } from "../storage/prompt-overrides.storage.js";
 import { parseJsonRecord } from "../../utils/large-json.js";
 import { getNpcRegistryService } from "./illustrator-npc-cast.js";
 import { generateImage } from "./image-generation.js";
@@ -95,53 +97,61 @@ export function portraitSubject(gender: unknown): string {
   return male ? "one man" : "one woman";
 }
 
-/**
- * custom-mods: the frame goes first. Image models weigh the start most, and a frame named only at the end lost to
- * tracked text that describes a scene: full figures, turned heads, a second person.
- */
-function portraitFrame(character: TrackerPortraitCharacter): string {
+function portraitContext(character: TrackerPortraitCharacter, includeOutfit: boolean, referenceLine?: string | null) {
+  const imageAppearance = clause(character.imageAppearance);
+  const appearance = clause(character.appearance);
+  // Skip exact duplication when Look matches the override, while preserving extra scene details.
+  const extraAppearance = appearance.toLowerCase() !== imageAppearance.toLowerCase() ? appearance : "";
   const known = portraitSubject(character.gender);
-  const subject = known === "one person" ? portraitSubject(character.appearance) : known;
-  return `Close head-and-shoulders portrait of ${subject}, alone in the picture, facing the viewer, the whole face clearly visible, simple soft background.`;
+  return {
+    name: clause(character.name) || "Character",
+    subject: known === "one person" ? portraitSubject(appearance) : known,
+    appearance: [imageAppearance, extraAppearance].filter(Boolean).join("\n"),
+    outfit: includeOutfit ? clause(character.outfit) : "",
+    referenceLine: clause(referenceLine),
+  };
+}
+
+/** Dragons and the like get a whole-animal frame and no outfit; null for anyone else. */
+function buildCreaturePortraitPrompt(character: TrackerPortraitCharacter): string | null {
+  const appearance = clause(character.appearance);
+  if (!isCreatureLooks(appearance)) return null;
+  return [
+    `Portrait of ${clause(character.name) || "Character"}.`,
+    appearance,
+    "Full-body creature portrait: the whole animal in its natural four-limbed pose, animal anatomy and proportions, not a humanoid, no clothing, no human face, high quality",
+  ].join("\n");
 }
 
 /**
- * The portrait prompt: optional card override tags verbatim, tracked look, plus tracked outfit unless
+ * The built-in portrait prompt: optional card override tags verbatim, tracked look, plus tracked outfit unless
  * `includeOutfit` is off. Keep complete tracked text; style compilation must not drop visual details.
- * A creature gets a whole-animal frame and no outfit.
  */
 export function buildTrackerPortraitPrompt(
   character: TrackerPortraitCharacter,
   includeOutfit: boolean,
   options: { referenceLine?: string | null } = {},
 ): string {
-  const name = clause(character.name) || "Character";
-  const imageAppearance = clause(character.imageAppearance);
-  const appearance = clause(character.appearance);
-  if (isCreatureLooks(appearance)) {
-    return [
-      `Portrait of ${name}.`,
-      appearance,
-      "Full-body creature portrait: the whole animal in its natural four-limbed pose, animal anatomy and proportions, not a humanoid, no clothing, no human face, high quality",
-    ].join("\n");
-  }
-  // Skip exact duplication when Look matches the override, while preserving extra scene details.
-  const extraAppearance =
-    appearance && (!imageAppearance || appearance.toLowerCase() !== imageAppearance.toLowerCase()) ? appearance : "";
-  const outfit = includeOutfit ? clause(character.outfit) : "";
-  const referenceLine = clause(options.referenceLine);
-  return [
-    portraitFrame(character),
-    `Portrait of ${name}.`,
-    imageAppearance,
-    extraAppearance,
-    // Without a word about clothes some models draw bare shoulders.
-    outfit || "Wearing simple everyday clothes that suit them.",
-    referenceLine,
-    "Character portrait, head and shoulders, detailed face, high quality",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  return (
+    buildCreaturePortraitPrompt(character) ??
+    CHARACTERS_TRACKER_PORTRAIT.defaultBuilder(portraitContext(character, includeOutfit, options.referenceLine))
+  );
+}
+
+/** The portrait prompt with the user's saved template (Prompt Overrides) when there is one. */
+async function loadTrackerPortraitPrompt(
+  db: DB,
+  character: TrackerPortraitCharacter,
+  includeOutfit: boolean,
+  referenceLine?: string | null,
+): Promise<{ text: string; custom: boolean }> {
+  const creature = buildCreaturePortraitPrompt(character);
+  if (creature) return { text: creature, custom: false };
+  return loadPromptWithSource(
+    createPromptOverridesStorage(db),
+    CHARACTERS_TRACKER_PORTRAIT,
+    portraitContext(character, includeOutfit, referenceLine),
+  );
 }
 
 /** The chat's image style: the game setup's choice first, then the chat's. */
@@ -261,15 +271,18 @@ export async function generateTrackerPortrait(args: {
       }
     }
 
-    const compiled = compileImagePrompt({
-      kind: "portrait",
-      prompt:
-        promptToCompile ??
-        buildTrackerPortraitPrompt(
+    const direct = promptToCompile
+      ? null
+      : await loadTrackerPortraitPrompt(
+          args.db,
           { ...args.character, gender: await trackedGender(args.chatId, args.character) },
           args.includeOutfit,
-          { referenceLine: args.referenceLine },
-        ),
+          args.referenceLine,
+        );
+    const compiled = compileImagePrompt({
+      kind: "portrait",
+      prompt: promptToCompile ?? direct?.text ?? "",
+      preserveSourcePrompt: direct?.custom === true,
       negativePrompt:
         mergeNegativePrompt(
           "",

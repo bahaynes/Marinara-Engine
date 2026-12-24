@@ -23,6 +23,16 @@ export interface CharactersAvatarLeadCtx extends Record<string, string | number 
   profileSubjectTags: string;
 }
 
+/** A Character Tracker portrait: the automatic one for a new person, and the manual redo. */
+export interface CharactersTrackerPortraitCtx extends Record<string, string | number | undefined> {
+  name: string;
+  /** "one man", "one woman" or, when nothing says which, "one person". */
+  subject: string;
+  appearance: string;
+  outfit: string;
+  referenceLine: string;
+}
+
 const isTagGrammar = (promptMode: string) => promptMode === "danbooru" || promptMode === "tagged";
 
 /** The built-in opening line followed by the appearance, joined the way the grammar joins parts. */
@@ -251,4 +261,57 @@ export const CHARACTERS_EMOJI_SHEET: PromptOverrideKeyDef<CharactersStickerSheet
       "Plain flat solid pure green (#00FF00) background everywhere, like a green screen, with no green in the emoji themselves; no grid lines, no frames, no text, no captions, no lettering.",
     ].join(" "),
   exampleContext: CHARACTERS_STICKER_SHEET.exampleContext,
+};
+
+/**
+ * custom-mods: the Character Tracker's portrait text, which was fixed in code. The frame goes first: image models weigh
+ * the start most, and a frame named only at the end lost to tracked text that describes a scene.
+ */
+export const CHARACTERS_TRACKER_PORTRAIT: PromptOverrideKeyDef<CharactersTrackerPortraitCtx> = {
+  key: "characters.trackerPortrait",
+  label: "Character Tracker Portrait",
+  description:
+    'Character Tracker → Auto-generate avatars, and redrawing a tracked character\'s portrait. The image style is added around it. A custom template is sent as written, with tracked details only where it puts them. Not used for dragons and similar creatures, or when "Rewrite portrait prompts with AI" writes the prompt.',
+  variables: [
+    { name: "name", description: "The character's name.", example: "Mira" },
+    {
+      name: "subject",
+      description: "one man, one woman, or one person when the tracker doesn't say.",
+      example: "one woman",
+    },
+    {
+      name: "appearance",
+      description: "The card's image appearance, then the tracked look.",
+      example: "auburn braid, freckles",
+    },
+    {
+      name: "outfit",
+      description: "The tracked outfit, or blank when outfits are left out of portraits.",
+      example: "green coat",
+    },
+    {
+      name: "referenceLine",
+      description: "What an attached reference picture is for, or blank when none is sent.",
+      example: "",
+    },
+  ],
+  defaultBuilder: (ctx) =>
+    [
+      `Close head-and-shoulders portrait of ${ctx.subject}, alone in the picture, facing the viewer, the whole face clearly visible, simple soft background.`,
+      `Portrait of ${ctx.name}.`,
+      ctx.appearance,
+      // Without a word about clothes some models draw bare shoulders.
+      ctx.outfit || "Wearing simple everyday clothes that suit them.",
+      ctx.referenceLine,
+      "Character portrait, head and shoulders, detailed face, high quality",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  exampleContext: {
+    name: "Mira",
+    subject: "one woman",
+    appearance: "auburn braid, freckles",
+    outfit: "green coat",
+    referenceLine: "",
+  },
 };

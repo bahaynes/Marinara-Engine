@@ -44,6 +44,8 @@ const {
   shouldShowTrackerPortraitRewriteEditor,
 } = await import("../../../packages/shared/dist/index.js");
 const { createAgentsStorage } = await import("../../../packages/server/src/services/storage/agents.storage.js");
+const { createPromptOverridesStorage } =
+  await import("../../../packages/server/src/services/storage/prompt-overrides.storage.js");
 const { createChatsStorage } = await import("../../../packages/server/src/services/storage/chats.storage.js");
 const { createGameStateStorage } = await import("../../../packages/server/src/services/storage/game-state.storage.js");
 const { createCharactersStorage } = await import("../../../packages/server/src/services/storage/characters.storage.js");
@@ -1399,6 +1401,25 @@ try {
   assert.equal(rewriteOffRes.statusCode, 200, rewriteOffRes.body);
   assert.equal(chatCompletionRequests.length, llmCallsBeforeOff, "rewriter stays idle when toggle is off");
   assert.match(imagePrompts.at(-1)!, /Character portrait, head and shoulders, detailed face, high quality/);
+
+  // custom-mods: the portrait text is a user-editable prompt, sent as written.
+  const portraitTemplates = createPromptOverridesStorage(db);
+  await portraitTemplates.upsert({
+    key: "characters.trackerPortrait",
+    template: "Bust of ${subject} called ${name}, ${appearance}.",
+    enabled: true,
+  });
+  await generateTrackerPortrait({
+    db,
+    connectionId: connection.id,
+    chatId: trackerChat.id,
+    styleProfileId: "auto",
+    character: { name: "Template Tess", gender: "she", appearance: "hazel eyes", outfit: "wool coat" },
+    includeOutfit: true,
+  });
+  assert.match(imagePrompts.at(-1)!, /Bust of one woman called Template Tess, hazel eyes/);
+  assert.doesNotMatch(imagePrompts.at(-1)!, /head and shoulders|wool coat/i, "only what the template places is sent");
+  await portraitTemplates.remove("characters.trackerPortrait");
 
   // Toggle ON with custom prompt uses rewritten output and omits hardcoded tail.
   await createAgentsStorage(db).update(trackerAgent.id, {
