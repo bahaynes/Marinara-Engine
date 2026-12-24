@@ -62,6 +62,8 @@ import { createReplyFallbackNotifier } from "../../../routes/generate/fallback-n
 import { mediaProviderLanesEnabled } from "../../image/image-generation-queue.js";
 import { generateIllustratorImageVariants } from "../../image/illustrator-image-variants.js";
 import { createPendingGalleryImages, generatedGalleryPictureDataUrl } from "../../image/gallery-image-generation.js";
+import { imagePromptCharacterLimit } from "../../image/image-generation.js";
+import { fitCastToPromptLimit, splitCastText } from "../../image/prompt-fit.js";
 import {
   imageConnectionTakesEntryPictures,
   imageModelGetsReferencePictures,
@@ -1077,6 +1079,7 @@ export async function applyRetryResultEffects(args: {
             });
             assertRetryActive();
             // custom-mods: layout boxes already carry each character's looks.
+            const castText: string[] = [];
             if (includeCharacterAppearance && !comfyLayoutActive) {
               const appearanceBlock = buildIllustratorAppearanceAppendix({
                 sources: [
@@ -1119,6 +1122,7 @@ export async function applyRetryResultEffects(args: {
               });
               if (appearanceBlock) {
                 fullPrompt += `\n\n${appearanceBlock}`;
+                castText.push(appearanceBlock);
                 logger.debug("[retry-agents] Illustrator Added appearance for characters without native captions");
               }
             }
@@ -1132,7 +1136,10 @@ export async function applyRetryResultEffects(args: {
                 includeLooks: includeCharacterAppearance && illustratorCharacterPrompts.length === 0,
                 includeOutfits: includeCharacterAppearance || useAvatarRefs,
               });
-              if (castLines) fullPrompt += `\n\n${castLines}`;
+              if (castLines) {
+                fullPrompt += `\n\n${castLines}`;
+                castText.push(castLines);
+              }
             }
             // Location, cast, then activated entries' pictures in what the cap leaves (#9698), where the connection
             // takes them; a NovelAI reference budget drops the least useful first (#10227). The stored scan does not
@@ -1213,22 +1220,39 @@ export async function applyRetryResultEffects(args: {
               });
             }
 
-            const compiledPrompt = compileImagePrompt({
-              kind: "illustration",
-              prompt: fullPrompt,
-              negativePrompt: requestedNegativePrompt || undefined,
-              styleProfiles: imageSettings.styleProfiles,
-              styleProfileId,
-              imageDefaults,
-              generatedStyle: writerSources.generatedStyle,
-              omitProfileStyleText:
-                illData._styleProfileInstructionApplied === true ||
-                typeof agentContext.memory._illustratorImageStyleInstruction === "string",
-              omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
-                imagePromptAgent?.resolved.promptTemplate ?? "",
-                promptMode,
-              ),
-            });
+            const compileIllustration = (prompt: string) =>
+              compileImagePrompt({
+                kind: "illustration",
+                prompt,
+                negativePrompt: requestedNegativePrompt || undefined,
+                styleProfiles: imageSettings.styleProfiles,
+                styleProfileId,
+                imageDefaults,
+                generatedStyle: writerSources.generatedStyle,
+                omitProfileStyleText:
+                  illData._styleProfileInstructionApplied === true ||
+                  typeof agentContext.memory._illustratorImageStyleInstruction === "string",
+                omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
+                  imagePromptAgent?.resolved.promptTemplate ?? "",
+                  promptMode,
+                ),
+              });
+            if (castText.length > 0) {
+              // custom-mods: a model with a prompt limit loses card text and old outfits, not the scene's end.
+              fullPrompt = fitCastToPromptLimit({
+                prompt: fullPrompt,
+                blocks: splitCastText(...castText),
+                limit: await imagePromptCharacterLimit({
+                  source: imgSource,
+                  baseUrl: imgBaseUrl,
+                  serviceHint: imgServiceHint,
+                  model: imgModel,
+                  apiKey: imgApiKey,
+                }),
+                compiledLength: (prompt) => compileIllustration(prompt).prompt.length,
+              });
+            }
+            const compiledPrompt = compileIllustration(fullPrompt);
             const finalNegativePrompt = mergeIllustratorNegativePrompt(
               compiledPrompt.profile.promptMode,
               compiledPrompt.prompt,

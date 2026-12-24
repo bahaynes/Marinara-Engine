@@ -513,6 +513,8 @@ import { lorebookEntryPassesContextFilters, type GameStateForScanning } from "..
 import { injectAtDepth } from "../lorebook/prompt-injector.js";
 import { stripMemoryRecallSlot } from "../prompt/memory-recall-slot.js";
 import { otherPublicFacesSlot } from "../prompt/prompt-slot.js";
+import { imagePromptCharacterLimit } from "../image/image-generation.js";
+import { fitCastToPromptLimit, splitCastText } from "../image/prompt-fit.js";
 import {
   resolveChatSummaryConnection,
   resolveChatSummaryTemperatureOptions,
@@ -16893,6 +16895,7 @@ export function createGenerationRunner(
                         orderByRequest: requestOrderedReferences,
                       });
                       // custom-mods: layout boxes already carry each character's looks.
+                      const castText: string[] = [];
                       if (includeCharacterAppearance && !comfyLayoutActive) {
                         const appearanceBlock = buildIllustratorAppearanceAppendix({
                           sources: [
@@ -16937,6 +16940,7 @@ export function createGenerationRunner(
                         });
                         if (appearanceBlock) {
                           fullPrompt += `\n\n${appearanceBlock}`;
+                          castText.push(appearanceBlock);
                           logger.debug("[illustrator] Added appearance for characters without native captions");
                         }
                       }
@@ -16950,7 +16954,10 @@ export function createGenerationRunner(
                           includeLooks: includeCharacterAppearance && illustratorCharacterPrompts.length === 0,
                           includeOutfits: includeCharacterAppearance || useAvatarRefs,
                         });
-                        if (castLines) fullPrompt += `\n\n${castLines}`;
+                        if (castLines) {
+                          fullPrompt += `\n\n${castLines}`;
+                          castText.push(castLines);
+                        }
                       }
                       // Location, cast, then activated entries' pictures in what the cap leaves (#9698), where the
                       // connection takes them; a NovelAI reference budget drops the least useful first (#10227).
@@ -17031,20 +17038,38 @@ export function createGenerationRunner(
                         });
                       }
 
-                      const compiledPrompt = compileImagePrompt({
-                        kind: "illustration",
-                        prompt: fullPrompt,
-                        negativePrompt: requestedNegativePrompt || undefined,
-                        styleProfiles: imageSettings.styleProfiles,
-                        styleProfileId,
-                        imageDefaults,
-                        generatedStyle: writerSources.generatedStyle,
-                        omitProfileStyleText: typeof agentContext.memory._illustratorImageStyleInstruction === "string",
-                        omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
-                          imagePromptAgent?.promptTemplate ?? "",
-                          promptMode,
-                        ),
-                      });
+                      const compileIllustration = (prompt: string) =>
+                        compileImagePrompt({
+                          kind: "illustration",
+                          prompt,
+                          negativePrompt: requestedNegativePrompt || undefined,
+                          styleProfiles: imageSettings.styleProfiles,
+                          styleProfileId,
+                          imageDefaults,
+                          generatedStyle: writerSources.generatedStyle,
+                          omitProfileStyleText:
+                            typeof agentContext.memory._illustratorImageStyleInstruction === "string",
+                          omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
+                            imagePromptAgent?.promptTemplate ?? "",
+                            promptMode,
+                          ),
+                        });
+                      if (castText.length > 0) {
+                        // custom-mods: a model with a prompt limit loses card text and old outfits, not the scene's end.
+                        fullPrompt = fitCastToPromptLimit({
+                          prompt: fullPrompt,
+                          blocks: splitCastText(...castText),
+                          limit: await imagePromptCharacterLimit({
+                            source: imgSource,
+                            baseUrl: imgBaseUrl,
+                            serviceHint: imgServiceHint,
+                            model: imgModel,
+                            apiKey: imgApiKey,
+                          }),
+                          compiledLength: (prompt) => compileIllustration(prompt).prompt.length,
+                        });
+                      }
+                      const compiledPrompt = compileIllustration(fullPrompt);
                       const finalNegativePrompt = mergeIllustratorNegativePrompt(
                         compiledPrompt.profile.promptMode,
                         compiledPrompt.prompt,
