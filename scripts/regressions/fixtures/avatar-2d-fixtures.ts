@@ -257,3 +257,17 @@ export async function turnHeadFiles(): Promise<Map<string, Buffer>> {
   }
   return files;
 }
+
+/** A plain see-through figure for the turn head above to stand on. */
+export async function turnBodyFiles(): Promise<Map<string, Buffer>> {
+  const plain = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 200, alpha: 0.5 } } })
+      .webp({ lossless: true })
+      .toBuffer();
+  const body = { format: "mesh-avatar-turn-body", version: 1, at: [-16, 0, 64, 96] };
+  return new Map([
+    ["built/turn/body.json", Buffer.from(JSON.stringify(body))],
+    ["built/turn/body.webp", await plain(40, 60)],
+    ["built/turn/join.webp", await plain(32, 48)],
+  ]);
+}

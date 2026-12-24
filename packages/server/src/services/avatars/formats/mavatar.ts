@@ -517,8 +517,12 @@ function readCheckedArchive(
   if (head instanceof Map) for (const [name, png] of head) files.set(name, png);
   else if (head) warnings.push(head);
   const turn = readTurnHead(entries);
-  if (turn instanceof Map) for (const [name, bytes] of turn) files.set(name, bytes);
-  else if (turn) warnings.push(turn);
+  if (turn instanceof Map) {
+    const body = readTurnBody(entries, turn);
+    if (body instanceof Map) for (const [name, bytes] of body) turn.set(name, bytes);
+    else if (body) warnings.push(body);
+    for (const [name, bytes] of turn) files.set(name, bytes);
+  } else if (turn) warnings.push(turn);
   if (sprites.size === 0)
     warnings.push("This avatar has no drawn mouth or eye shapes, so simple ones are drawn for it.");
   if (files.size > RUNTIME_MAX_ENTRIES || [...files.values()].some((file) => file.length > RUNTIME_MAX_ENTRY_BYTES)) {
@@ -658,6 +662,47 @@ function readTurnHead(
       error instanceof Error ? error.message : String(error),
     );
     return "This avatar's turning head was left out (its files are incomplete), so the mesh avatar is shown.";
+  }
+}
+
+const TURN_BODY_MAX_SIDE = 4096;
+
+/** Optional figure the turn head stands on (`body.json`, `body.webp`, `join.webp`; played by turn-body.ts). Kept only
+ *  when complete; otherwise left out with a warning, and the head plays alone. `turn` holds the head's checked files. */
+function readTurnBody(
+  entries: Map<string, { read(maxBytes: number): Buffer; size: number }>,
+  turn: ReadonlyMap<string, Buffer>,
+): Map<string, Buffer> | string | null {
+  const entry = entries.get("built/turn/body.json");
+  if (!entry) return null;
+  try {
+    const { bytes, value } = readJson(entry, "built/turn/body.json");
+    const at = value.at as number[];
+    if (value.format !== "mesh-avatar-turn-body" || value.version !== 1) throw new Error("header");
+    if (!Array.isArray(at) || at.length !== 4 || !at.every((v) => Number.isFinite(v) && Math.abs(v) <= 16_384)) {
+      throw new Error("place");
+    }
+    if (at[2]! <= 0 || at[3]! <= 0) throw new Error("place");
+    const picture = (file: string) => {
+      const content = entries.get(`built/turn/${file}`)?.read(AVATAR_IMPORT_MAX_BYTES);
+      const size = content?.toString("latin1", 8, 12) === "WEBP" ? readImageDimensionsFromBuffer(content) : null;
+      if (!content || !size) throw new Error(file);
+      return { content, size };
+    };
+    const figure = picture("body.webp");
+    if (Math.max(figure.size.width, figure.size.height) > TURN_BODY_MAX_SIDE) throw new Error("body.webp");
+    const join = picture("join.webp");
+    const head = JSON.parse(turn.get("built/turn/turn.json")!.toString("utf8")) as { size: [number, number] };
+    if (join.size.width !== head.size[0] || join.size.height !== head.size[1]) throw new Error("join.webp");
+    return new Map([
+      ["built/turn/body.json", bytes],
+      ["built/turn/body.webp", figure.content],
+      ["built/turn/join.webp", join.content],
+    ]);
+  } catch (error) {
+    if (error instanceof AvatarImportError && error.message === TOO_LARGE) throw error;
+    logger.warn("[avatars] Left out a .mavatar's body: %s", error instanceof Error ? error.message : String(error));
+    return "This avatar's body was left out (its files are incomplete), so only its head is shown.";
   }
 }
 
