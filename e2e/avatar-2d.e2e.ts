@@ -421,6 +421,10 @@ test("a mesh avatar's turn head looks both ways under the server's CSP, and a br
   };
   await expect.poll(() => centre(1)).toEqual([200, 0, 0, 255]);
   await expect.poll(() => centre(-1)).toEqual([0, 200, 0, 255]);
+  // A feeling bends the face; the drawing itself stays.
+  const happy = { ...quiet, emotion: "happy" as const, emotionWeight: 1, lookAt: { x: -1, y: 0 } };
+  for (let frame = 0; frame < 20; frame += 1) await step(page, happy, 50);
+  expect((await step(page, happy, 50))[0]!.centre).toEqual([0, 200, 0, 255]);
   await page.evaluate(() => window.__avatar2d!.renderers.forEach((renderer) => renderer.dispose()));
 
   await mountRenderers(page, MESH_RENDERER, "e2e-turn-broken", brokenKinds);
