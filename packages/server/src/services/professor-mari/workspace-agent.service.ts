@@ -1230,7 +1230,9 @@ export function piRuntimePrompt(maxOutputTokens?: number, options?: { separateSu
 export function workspaceCommandProtocolPrompt(maxOutputTokens?: number, sandboxStatus?: WorkspaceShellSandboxStatus) {
   const status = sandboxStatus ?? getWorkspaceShellSandboxStatus();
   const tools = workspaceToolDefinitions();
-  const availableTools = status.available ? tools : tools.filter((tool) => tool.name !== "bash");
+  // Outside a source checkout this tool only runs a `mari` command sent alone, which needs no sandbox.
+  const shellWorks = status.available || !getHostCapabilities().sourceCheckout;
+  const availableTools = shellWorks ? tools : tools.filter((tool) => tool.name !== "bash");
   const toolDocs = availableTools
     .map((tool) => `- ${tool.name}: ${tool.description}\n  JSON arguments: ${JSON.stringify(tool.parameters)}`)
     .join("\n");
@@ -5752,7 +5754,7 @@ export class ProfessorMariWorkspaceService {
       `permissionsMode: ${permissionsMode}`,
       `decisionAuthoring: ${JSON.stringify(decisionContext)}`,
       `shellSandboxAvailable: ${shellSandboxStatus.available}`,
-      ...(!shellSandboxStatus.available
+      ...(!shellSandboxStatus.available && getHostCapabilities().sourceCheckout
         ? [
             `note: Shell commands (bash) are disabled in this environment because no supported OS sandbox is available. Use structured tools (app_data, read, grep, find, ls, edit, write, copy, move, remove) exclusively.`,
           ]
