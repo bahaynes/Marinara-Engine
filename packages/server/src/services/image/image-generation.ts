@@ -2579,7 +2579,7 @@ async function generateNanoGPT(baseUrl: string, apiKey: string, request: ImageGe
       .clone()
       .text()
       .catch(() => "");
-    if (/negative_prompt/i.test(errText) && /not support|unsupported/i.test(errText)) {
+    if (/negative[_ ]prompt/i.test(errText) && /not support|no longer support|unsupported/i.test(errText)) {
       nanoGPTModelsWithoutNegativePrompt.add(withoutNegativeKey);
       logger.warn("[image-gen/nanogpt] %s takes no negative prompt; retrying without it", request.model);
       resp = await send();
