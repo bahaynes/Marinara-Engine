@@ -9,6 +9,8 @@
 // without feelings; only a talking head with a face for the feeling shows it. Game: the Game Master's per-line
 // expression for the line on screen.
 // Either way an Expression Engine pick for this reply's message is the final face for that reply.
+// The player's own message: once it is saved, its quoted lines move the mouth of the avatar the player wears and its
+// sentences set that avatar's face. The reply does not cut the line off; a voice reading that message replaces it.
 // A reply ends when its generation does (after the typewriter has shown it all). With streaming off it arrives whole
 // (assistant_message_ready), is classified sentence by sentence and spoken within 8 s.
 // Mouths: the speech clock speaks the visible dialogue (only dialogue, never narration); while text-to-speech
@@ -48,7 +50,12 @@ import {
   type TTSAutoplayMessageReadyDetail,
   type TTSAutoplayVoiceDetail,
 } from "../../../lib/tts-autoplay";
-import { cleanTTSInputText, findTTSCharacterIdBySpeakerName } from "../../../lib/tts-dialogue";
+import {
+  cleanTTSInputText,
+  extractDialogueUtterances,
+  findTTSCharacterIdBySpeakerName,
+  resolveTTSMessagePersona,
+} from "../../../lib/tts-dialogue";
 import { useAgentStore } from "../../../stores/agent.store";
 import { useChatStore } from "../../../stores/chat.store";
 import { useUIStore } from "../../../stores/ui.store";
@@ -135,6 +142,8 @@ interface OwnerState {
   decayFrom: number | null;
   clock: SpeechClock;
   speaking: boolean;
+  /** The player's own message its clock speaks, which other speakers do not cut off. */
+  ownLine: string | null;
   audio: AvatarAudioLevelSource | null;
   audioWasPlaying: boolean;
   audioOpen: number;
@@ -204,6 +213,7 @@ function newOwner(participant: AvatarParticipant): OwnerState {
     decayFrom: null,
     clock: createSpeechClock(),
     speaking: false,
+    ownLine: null,
     audio: null,
     audioWasPlaying: false,
     audioOpen: 0,
@@ -264,6 +274,7 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
   let voice: "off" | "waiting" | "done" = "off";
   /** The reading ChatArea started for this reply, and whether that reading is still going. */
   let voiceReadingId: string | null = null;
+  let voiceMessageId: string | null = null;
   let voicePending = false;
   /** When the wait last had news: the generation ended, or a voice played. */
   let voiceNewsAt = -Infinity;
@@ -391,6 +402,7 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
     inFlight = null;
     voice = voiceAutoplay && mode === "roleplay" ? "waiting" : "off";
     voiceReadingId = null;
+    voiceMessageId = null;
     voicePending = false;
     voiceNewsAt = -Infinity;
     turnEndedAt = -Infinity;
@@ -406,6 +418,7 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
       owner.textTimeline = null;
       owner.gameSpeech = null;
       owner.gameVoiceLineId = null;
+      owner.ownLine = null;
       if (!owner.audio) owner.clock.clear();
     }
   };
@@ -428,6 +441,20 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
 
   const enqueue = (ownerId: string | null, text: string) => {
     if (ownerId && owners.has(ownerId)) queue.push({ ownerId, text, turn });
+  };
+
+  /** The player's own message: its quoted lines and moods belong to the avatar the player wears. */
+  const speakOwnMessage = (message: TTSAutoplayMessageReadyDetail["message"]) => {
+    const worn = resolveTTSMessagePersona(message)?.id;
+    const owner = worn ? owners.get(worn) : [...owners.values()].find((candidate) => candidate.isPersona);
+    if (!owner) return;
+    for (const segment of readReplySegments(message.content, 0, true).segments) enqueue(owner.ownerId, segment.text);
+    // A voice playing, or about to read this message, moves the mouth.
+    if (owner.audio?.isPlaying() || (voicePending && voiceMessageId === message.id)) return;
+    const said = extractDialogueUtterances(message.content, owner.name).map((line) => line.text);
+    if (said.length === 0) return;
+    owner.clock.speakAll(said.join(" "), T.wholeSpeechMaxMs);
+    owner.ownLine = message.id;
   };
 
   /** Sentence boundaries also stop at a speaker boundary, including inline tags in Merged replies. */
@@ -491,14 +518,14 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
     // moving their avatar after another member's dialogue arrives; real audio still follows its own playback.
     const newestParagraph = settled.at(-1);
     if (!wholeReply && newestParagraph?.ownerId === null && newestParagraph.start >= readOffset) {
-      for (const owner of owners.values()) owner.clock = createSpeechClock();
+      for (const owner of owners.values()) if (!owner.ownLine) owner.clock = createSpeechClock();
     } else if (newSpeechOwners.size > 0) {
       for (let index = settled.length - 1; index >= 0; index -= 1) {
         const paragraph = settled[index]!;
         if (!paragraph.ownerId || !newSpeechOwners.has(paragraph.ownerId)) continue;
         if (!collectReplyDialogue(text, [paragraph], characters()).has(paragraph.ownerId)) continue;
         for (const owner of owners.values()) {
-          if (owner.ownerId !== paragraph.ownerId) owner.clock = createSpeechClock();
+          if (owner.ownerId !== paragraph.ownerId && !owner.ownLine) owner.clock = createSpeechClock();
         }
         break;
       }
@@ -826,7 +853,7 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
     pushStreamText(update: AvatarStreamUpdate) {
       if (update.chatId !== chatId || mode !== "roleplay") return;
       if (generating && latest && latest.speakerId !== update.speakerOwnerId) {
-        for (const owner of owners.values()) owner.clock = createSpeechClock();
+        for (const owner of owners.values()) if (!owner.ownLine) owner.clock = createSpeechClock();
       }
       if (/\S/u.test(update.text)) {
         // New text while the generation runs means the reply goes on (the next group speaker, or the typewriter still
@@ -1015,6 +1042,10 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
   if (typeof window !== "undefined") {
     const onMessageReady = (event: Event) => {
       const detail = (event as CustomEvent<TTSAutoplayMessageReadyDetail>).detail;
+      if (detail?.chatId === chatId && mode === "roleplay" && detail.message.role === "user") {
+        speakOwnMessage(detail.message);
+        return;
+      }
       if (
         detail?.chatId !== chatId ||
         mode !== "roleplay" ||
@@ -1049,6 +1080,13 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
         if (replay) return;
         voice = "waiting";
         voiceReadingId = detail.readingId;
+        voiceMessageId = detail.messageId;
+        // A voice that reads the player's own message speaks the line instead of the text.
+        for (const owner of owners.values()) {
+          if (owner.ownLine !== detail.messageId) continue;
+          owner.clock.clear();
+          owner.ownLine = null;
+        }
         // A voice playing now is an earlier reading's: this reading stops it before its own voice plays.
         for (const owner of owners.values()) owner.voiceStale = owner.audio !== null;
         voicePending = true;

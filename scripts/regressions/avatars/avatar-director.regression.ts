@@ -622,6 +622,82 @@ for (const inCast of [true, false]) {
   await flush();
 }
 
+// The player's own message: its quoted lines move the worn avatar's mouth and set its face. The reply that starts
+// meanwhile does not cut them off, narration moves nothing, and a voice reading the message replaces the text.
+for (const kind of ["quoted", "narration", "voiced", "other persona"] as const) {
+  const id = `own-line-${kind}`;
+  const own = director.createAvatarDirector(
+    { chatId: id, mode: "roleplay", reducedMotion: false },
+    {
+      classify: async (request: { texts: string[] }) => ({
+        results: request.texts.map(answer),
+        tier: "local-model" as const,
+        model: "stub",
+        latencyMs: 1,
+      }),
+      prepareModel,
+    },
+  );
+  own.setParticipants([
+    { owner: { ownerType: "character", ownerId: "alice" }, name: "Alice" },
+    { owner: { ownerType: "persona", ownerId: "enora" }, name: "Enora" },
+  ]);
+  store().setAbortController(id, new AbortController());
+  own.frame("enora", (t += 16));
+  const content =
+    kind === "narration"
+      ? "Enora walks to the window and waits there for a while."
+      : 'Enora beams. "This is so wonderful, I am really very happy that you came along with us today!"';
+  window.dispatchEvent(
+    new CustomEvent(TTS_AUTOPLAY_MESSAGE_READY_EVENT, {
+      detail: {
+        chatId: id,
+        message: {
+          id: `${id}-user`,
+          role: "user",
+          content,
+          extra: { personaSnapshot: { personaId: kind === "other persona" ? "gone" : "enora", name: "Enora" } },
+        },
+      },
+    }),
+  );
+  if (kind === "voiced")
+    window.dispatchEvent(
+      new CustomEvent(TTS_AUTOPLAY_VOICE_EVENT, {
+        detail: { chatId: id, messageId: `${id}-user`, readingId: `${id}-reading`, pending: true },
+      }),
+    );
+  let early = 0;
+  let late = 0;
+  let aliceWhileOwn = 0;
+  for (let index = 0; index < 190; index += 1) {
+    t += 16;
+    if (index === 60) {
+      own.pushStreamText({
+        chatId: id,
+        messageId: null,
+        text: 'Alice nods. "Good."',
+        speakerOwnerId: "alice",
+        done: false,
+      });
+    }
+    const mouth = own.frame("enora", t).mouthOpen;
+    if (index < 60) {
+      early = Math.max(early, mouth);
+      aliceWhileOwn = Math.max(aliceWhileOwn, own.frame("alice", t).mouthOpen);
+    } else if (index > 100) late = Math.max(late, mouth);
+    await flush();
+  }
+  const speaks = kind === "quoted";
+  assert.equal(early > 0.3, speaks, `the player's ${kind} message moves the worn avatar's lips only when it should`);
+  assert.equal(late > 0.3, speaks, `a reply does not cut off the player's ${kind} line`);
+  assert.equal(aliceWhileOwn, 0, "the player's line never moves the character's lips");
+  if (speaks) assert.equal(own.frame("enora", t).emotion, "happy", "the player's own words set the worn avatar's face");
+  store().setAbortController(id, null);
+  own.dispose();
+  await flush();
+}
+
 // A Game thought (or the player's own input) changes the face, never the mouth: Game voices skip those lines too.
 {
   const voicedGame = director.createAvatarDirector(
