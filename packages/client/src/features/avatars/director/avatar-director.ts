@@ -193,7 +193,7 @@ function messageSpeakerIsReliable(chatId: string, characterCount: number): boole
 }
 
 /** The user's own persona, whose lines the reply never speaks; not a persona card playing a character. */
-const isUserPersona = ({ owner, inCast }: AvatarParticipant) => owner.ownerType === "persona" && !inCast;
+export const isUserPersona = ({ owner, inCast }: AvatarParticipant) => owner.ownerType === "persona" && !inCast;
 
 function newOwner(participant: AvatarParticipant): OwnerState {
   return {

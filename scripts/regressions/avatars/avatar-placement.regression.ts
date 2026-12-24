@@ -186,6 +186,13 @@ try {
     "an unknown framing or blank owner is dropped",
   );
 
+  saveLocalSpriteVisualSettings("fade", { avatarSpeakerFade: { othersOpacity: 7, seconds: Number.NaN } });
+  assert.deepEqual(
+    loadLocalSpriteVisualSettings("fade").avatarSpeakerFade,
+    { othersOpacity: 1, seconds: 0.4 },
+    "the speaker fade is clamped, and a broken value falls back",
+  );
+
   rejectWrites = true;
   const unavailable = harness("storage-full");
   unavailable.edits.handleSpritePlacementChange("a:avatar", { x: 30, y: 70 });

@@ -1,5 +1,10 @@
 import type { SpriteCharacterVisualSettings, SpriteSide } from "@marinara-engine/shared";
 import { AVATAR_FRAMINGS, type AvatarFraming } from "../../features/avatars/contract";
+import {
+  AVATAR_SPEAKER_FADE_DEFAULT,
+  AVATAR_SPEAKER_FADE_MAX_SECONDS,
+  type AvatarSpeakerFade,
+} from "../../features/avatars/stage/avatar-stage-logic";
 import { normalizeSpritePlacements, type SpritePlacementMap } from "./sprite-placement";
 import { readStoredJson, writeStoredJson } from "../../lib/stored-settings";
 import {
@@ -23,6 +28,8 @@ export type LocalSpriteVisualSettings = {
   characterOverrides?: Record<string, SpriteCharacterVisualSettings>;
   /** Each 3D avatar's framing, by owner id. */
   avatarFramings?: Record<string, AvatarFraming>;
+  /** How avatars that are not speaking fade. */
+  avatarSpeakerFade?: AvatarSpeakerFade;
 };
 
 function clampFiniteNumber(value: unknown, min: number, max: number): number | undefined {
@@ -98,6 +105,15 @@ function normalizeAvatarFramings(raw: unknown): Record<string, AvatarFraming> {
   );
 }
 
+function normalizeAvatarSpeakerFade(raw: unknown): AvatarSpeakerFade {
+  const record = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return {
+    othersOpacity: clampFiniteNumber(record.othersOpacity, 0, 1) ?? AVATAR_SPEAKER_FADE_DEFAULT.othersOpacity,
+    seconds:
+      clampFiniteNumber(record.seconds, 0, AVATAR_SPEAKER_FADE_MAX_SECONDS) ?? AVATAR_SPEAKER_FADE_DEFAULT.seconds,
+  };
+}
+
 function normalizeLocalSpriteVisualSettings(raw: unknown): LocalSpriteVisualSettings {
   if (!raw || typeof raw !== "object") return {};
 
@@ -150,6 +166,10 @@ function normalizeLocalSpriteVisualSettings(raw: unknown): LocalSpriteVisualSett
 
   if (Object.prototype.hasOwnProperty.call(record, "avatarFramings")) {
     next.avatarFramings = normalizeAvatarFramings(record.avatarFramings);
+  }
+
+  if (record.avatarSpeakerFade !== undefined) {
+    next.avatarSpeakerFade = normalizeAvatarSpeakerFade(record.avatarSpeakerFade);
   }
 
   return next;
