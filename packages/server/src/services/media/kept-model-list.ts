@@ -71,6 +71,21 @@ export function keptModelList<T>(label: string, readEntry: (entry: Record<string
   };
 }
 
+/** custom-mods: the longest prompt the connection's model takes, where its provider publishes one; else null. */
+export async function imagePromptCharacterLimit(connection: {
+  source: string;
+  baseUrl: string;
+  serviceHint: string;
+  model: string;
+  apiKey: string;
+}): Promise<number | null> {
+  const { source, baseUrl, serviceHint, model, apiKey } = connection;
+  if (!model || resolveImageBackend(source, baseUrl, serviceHint, model) !== "nanogpt") return null;
+  const allowLocalUrls = await shouldAllowLocalUrlsForImageConnection(baseUrl, "nanogpt");
+  const models = await nanoGPTImageModels(nanoGPTImagesUrl(baseUrl), apiKey, { prompt: "", model, allowLocalUrls });
+  return models?.get(model.trim().toLowerCase())?.maxPromptCharacters ?? null;
+}
+
 /** Waits for a promise other requests share, until this request is cancelled; the promise keeps running for them. */
 export function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;

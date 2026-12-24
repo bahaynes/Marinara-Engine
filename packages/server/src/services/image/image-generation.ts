@@ -2449,6 +2449,8 @@ interface NanoGPTImageModel {
   maxInputImages: number;
   /** Set only when the list says it; most models don't. */
   negativePrompt?: boolean;
+  /** Set only when the list says it. */
+  maxPromptCharacters?: number;
 }
 
 // #8022's contract, used when the list can't be read.
@@ -2491,6 +2493,9 @@ function readNanoGPTImageModel(entry: Record<string, unknown>): NanoGPTImageMode
     aspectRatios: strings(params.aspect_ratio),
     maxInputImages,
     ...(typeof params.negative_prompt === "boolean" ? { negativePrompt: params.negative_prompt } : {}),
+    ...(typeof params.max_prompt_characters === "number" && params.max_prompt_characters > 0
+      ? { maxPromptCharacters: Math.floor(params.max_prompt_characters) }
+      : {}),
   };
 }
 
