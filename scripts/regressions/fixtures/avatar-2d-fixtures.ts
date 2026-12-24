@@ -239,6 +239,12 @@ export async function turnHeadFiles(): Promise<Map<string, Buffer>> {
     eyes: { size: [8, 8], at: Array(2).fill([12, 10]) },
     mesh: [mesh, mesh],
     face: Array(2).fill([15, 33]),
+    feel: {
+      at: Array(2).fill(Array.from({ length: 24 }, (_, i) => 10 + (i % 12))),
+      across: Array(2).fill([1, 0]),
+      unit: [12, 12],
+      narrow: [1, 1],
+    },
   };
   const files = new Map<string, Buffer>([
     ["built/turn/turn.json", Buffer.from(JSON.stringify(turn))],

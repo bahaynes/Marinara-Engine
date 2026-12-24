@@ -96,6 +96,8 @@ export async function mountTurnAvatar(
           talking: frame.state === "talking",
           lookAt: still ? undefined : frame.lookAt,
           still,
+          emotion: frame.emotion,
+          emotionWeight: frame.emotionWeight,
         },
         seconds,
       );

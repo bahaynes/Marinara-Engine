@@ -1,5 +1,5 @@
 // What a turn head does by itself: glances, blinks, breath, and a mouth that follows the voice. No drawing in here.
-import type { TurnHeadPose } from "./turn-head";
+import type { TurnHeadFeeling, TurnHeadPose } from "./turn-head";
 
 export interface TurnLifeInput {
   mouthOpen: number;
@@ -8,6 +8,8 @@ export interface TurnLifeInput {
   talking: boolean;
   /** -1..1, +x to the viewer's right. */ lookAt?: { x: number; y: number };
   still: boolean;
+  /** One of TURN_FEELINGS and how strongly, 0..1; anything else is neutral. */ emotion?: string;
+  emotionWeight?: number;
 }
 /** Numbers to tune by taste; an avatar's own settings may replace any of them. */
 export const TURN_LIFE = {
@@ -23,8 +25,28 @@ export const TURN_LIFE = {
   attack: 0.035,
   release: 0.075,
   shape: 0.06,
+  feeling: 0.28,
 };
 export type TurnLifeSettings = typeof TURN_LIFE;
+const feeling = (
+  browIn: number,
+  browMid: number,
+  browOut: number,
+  browWide: number,
+  lidTop: number,
+  lidBottom: number,
+  corner: number,
+  cornerWide: number,
+): TurnHeadFeeling => ({ browIn, browMid, browOut, browWide, lidTop, lidBottom, corner, cornerWide });
+export const TURN_FEELINGS: Record<string, TurnHeadFeeling> = {
+  //              brow: in   mid    out   wide   lids: top bottom  mouth corner: up wide
+  neutral: feeling(0, 0, 0, 0, 0, 0, 0, 0),
+  happy: feeling(0.02, 0.04, 0.02, 0, -0.015, 0.035, 0.075, 0.055),
+  angry: feeling(-0.075, -0.04, 0.02, -0.035, -0.02, 0.015, -0.04, -0.01),
+  sad: feeling(0.08, 0.02, -0.04, -0.02, -0.035, 0, -0.07, -0.01),
+  relaxed: feeling(0.01, 0.01, 0, 0, -0.035, 0.01, 0.045, 0.03),
+  surprised: feeling(0.09, 0.1, 0.07, 0, -0.015, 0, 0.01, -0.02),
+};
 const SHAPES: Record<string, [number, number, number]> = {
   aa: [1, 0, 0],
   oh: [0.25, 0.75, 0],
@@ -36,7 +58,14 @@ const SHAPES: Record<string, [number, number, number]> = {
 const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 
 export class TurnLife {
-  readonly pose: TurnHeadPose = { turn: 0, lids: 0, ah: 0, oh: 0, ee: 0 };
+  readonly pose: TurnHeadPose & { feel: TurnHeadFeeling } = {
+    turn: 0,
+    lids: 0,
+    ah: 0,
+    oh: 0,
+    ee: 0,
+    feel: { ...TURN_FEELINGS.neutral },
+  };
   /** Height of the breath, as a share of the picture. */
   breath = 0;
   private time = 0;
@@ -94,6 +123,13 @@ export class TurnLife {
       k = 1 - Math.exp(-dt / s.shape);
     this.shape = this.shape.map((v, i) => v + (goal[i] - v) * k) as [number, number, number];
     [p.ah, p.oh, p.ee] = this.shape.map((v) => v * this.open) as [number, number, number];
+    const mood = Object.hasOwn(TURN_FEELINGS, input.emotion ?? "")
+        ? TURN_FEELINGS[input.emotion!]
+        : TURN_FEELINGS.neutral,
+      much = Math.max(0, Math.min(1, input.emotionWeight ?? 1)),
+      m = 1 - Math.exp(-dt / s.feeling);
+    for (const name of Object.keys(p.feel) as (keyof TurnHeadFeeling)[])
+      p.feel[name] += (mood[name] * much - p.feel[name]) * m;
     this.breath = input.still ? 0 : s.breath * (0.5 - 0.5 * Math.cos((this.time * 2 * Math.PI) / s.breathSeconds));
     return p;
   }

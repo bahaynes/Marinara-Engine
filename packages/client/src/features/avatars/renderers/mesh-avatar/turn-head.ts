@@ -16,6 +16,19 @@ export interface TurnHeadData {
   eyes: { size: [number, number]; at: [number, number][] };
   mesh: { tri: number[]; inner: number; points: number[][]; open: number[] }[];
   face: [number, number][];
+  /** Optional: where brows, lids and mouth corners sit on each drawing (feel.py). Without it the face keeps one feeling. */
+  feel?: { at: number[][]; across: number[][]; unit: number[]; narrow: number[] };
+}
+/** How far parts of the face move, as shares of the distance from eyes to mouth. Up and outwards are positive. */
+export interface TurnHeadFeeling {
+  browIn: number;
+  browMid: number;
+  browOut: number;
+  browWide: number;
+  lidTop: number;
+  lidBottom: number;
+  corner: number;
+  cornerWide: number;
 }
 /** What to show: turn -1..1 (0 = to the viewer), eyelids 0..1, mouth 0..1 per sound. */
 export interface TurnHeadPose {
@@ -24,6 +37,7 @@ export interface TurnHeadPose {
   ah: number;
   oh: number;
   ee: number;
+  feel?: TurnHeadFeeling;
 }
 /** Reads one file of the avatar by name. */
 export type TurnHeadFiles = (name: string) => Promise<Blob>;
@@ -52,14 +66,16 @@ void main(){ vec2 m=(here+.5-mouthAt)/mouthSize; if(any(lessThan(m,vec2(0)))||an
  o=mix(texture(keys,vec3((here+.5)/size,j)),c/n,k); }`;
 const TURN = `#version 300 es
 precision highp float; precision highp sampler2DArray;
-in vec2 uv; out vec4 o; uniform sampler2D a,b; uniform sampler2DArray flow,hard; uniform int i; uniform float t; uniform vec2 size; uniform vec4 view; uniform vec3 fade;
+in vec2 uv; out vec4 o; uniform sampler2D a,b; uniform sampler2DArray flow,hard; uniform int i; uniform float t; uniform vec2 size; uniform vec4 view; uniform vec3 fade; uniform bool feel; uniform vec4 spotA[12],spotB[12]; uniform vec2 reachA[12],reachB[12];
+vec2 bend(vec2 p,vec4 spot[12],vec2 reach[12]){ if(!feel) return p; vec2 d=vec2(0); float all=0.;
+ for(int k=0;k<12;k++){ vec2 q=(p-spot[k].xy)/reach[k]; float w=exp(-dot(q,q)); d+=w*spot[k].zw; all+=w; } return p-d/max(1.,all); }
 vec4 cubic(sampler2D s,vec2 p){ vec2 q=p-.5,f=fract(q); q-=f; vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w=w1+w2;
  vec2 p0=(q-.5)/size,p3=(q+2.5)/size,p1=(q+.5+w2/w)/size;
  vec4 c=texture(s,vec2(p1.x,p0.y))*w.x*w0.y+texture(s,vec2(p0.x,p1.y))*w0.x*w.y+texture(s,p1)*w.x*w.y+texture(s,vec2(p3.x,p1.y))*w3.x*w.y+texture(s,vec2(p1.x,p3.y))*w.x*w3.y;
  float n=w.x*w0.y+w0.x*w.y+w.x*w.y+w3.x*w.y+w.x*w3.y; return clamp(c/n,0.,1.); }
 void main(){ vec2 p=view.xy+vec2(uv.x,1.-uv.y)*view.zw; if(any(lessThan(p,vec2(0)))||any(greaterThan(p,size))){ o=vec4(0); return; }
  vec4 f=texture(flow,vec3(p/size,i)); float h=texture(hard,vec3(p/size,i)).r,q=1.-t;
- vec4 A=cubic(a,p-q*t*f.xy+t*t*f.zw),B=cubic(b,p+q*q*f.xy-t*q*f.zw); o=mix(A,B,mix(t,clamp((t-.35)/.3,0.,1.),h)); o.rgb=min(o.rgb,vec3(o.a));
+ vec4 A=cubic(a,bend(p-q*t*f.xy+t*t*f.zw,spotA,reachA)),B=cubic(b,bend(p+q*q*f.xy-t*q*f.zw,spotB,reachB)); o=mix(A,B,mix(t,clamp((t-.35)/.3,0.,1.),h)); o.rgb=min(o.rgb,vec3(o.a));
  if(fade.z>0.){ float k=smoothstep(0.,fade.x,min(p.x,size.x-p.x))*smoothstep(0.,fade.y,fade.z-p.y); o*=k; } }`;
 
 function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
@@ -91,6 +107,8 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
 
 /** Framing as shares of the drawing: from `top` to `bottom`, never narrower than `narrow`; soft edges `side` and `foot`. */
 export const TURN_FRAME = { top: 0.048, bottom: 0.745, narrow: 0.875, side: 0.07, foot: 0.096 };
+/** How far around each point the face follows, sideways and up, in the same shares. */
+const REACH = { brow: [0.24, 0.2], lid: [0.22, 0.1], corner: [0.27, 0.22] } as const;
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 /** Adds the two neighbouring levels of a dial to `out`; returns what is left for rest. */
 function levels(value: number, first: number, count: number, share: number, out: Float32Array) {
@@ -100,6 +118,25 @@ function levels(value: number, first: number, count: number, share: number, out:
   if (i > 0) out[first + i - 1] += share * (i < count ? 1 - f : 1);
   if (i < count) out[first + i] += share * f;
   return i > 0 ? 0 : share * (1 - f);
+}
+
+/** Optional data that does not fit is left out; the head still plays. */
+function feelFits({ feel, keys }: TurnHeadData) {
+  const fits = (list: unknown, width: number) =>
+    Array.isArray(list) &&
+    list.length === keys &&
+    list.every((row) => {
+      const v = width ? row : [row];
+      return Array.isArray(v) && v.length === (width || 1) && v.every(Number.isFinite);
+    });
+  return (
+    !!feel &&
+    fits(feel.at, 24) &&
+    fits(feel.across, 2) &&
+    fits(feel.unit, 0) &&
+    fits(feel.narrow, 0) &&
+    [...feel.unit, ...feel.narrow].every((v) => v > 0)
+  );
 }
 
 /** Picture files are opaque: colour above, transparency below, so no browser touches the colours. */
@@ -125,6 +162,8 @@ export class TurnHead {
   private empty!: WebGLVertexArrayObject;
   private share = new Float32Array(9);
   private lid = new Float32Array(3);
+  private spots = new Float32Array(48);
+  private reach = new Float32Array(24);
 
   private constructor(gl: WebGL2RenderingContext, data: TurnHeadData) {
     this.gl = gl;
@@ -135,6 +174,7 @@ export class TurnHead {
     const data = JSON.parse(await (await files("turn.json")).text()) as TurnHeadData;
     if (data.format !== "mesh-avatar-turn" || data.version !== 1)
       throw new Error("not a turn avatar this player knows");
+    if (data.feel && !feelFits(data)) delete data.feel;
     const head = new TurnHead(gl, data);
     try {
       await head.fill(files, signal);
@@ -307,6 +347,29 @@ export class TurnHead {
     gl.drawArrays(gl.TRIANGLES, 0, d.mesh[j].tri.length);
   }
 
+  /** Which way each of the twelve face points moves on drawing `j`. */
+  private bend(j: number, feel: TurnHeadFeeling, spots: Float32Array, reach: Float32Array) {
+    const { at, across, unit, narrow } = this.data.feel!,
+      u = unit[j],
+      thin = narrow[j],
+      [ax, ay] = across[j];
+    const { brow, lid, corner } = REACH,
+      moves = [
+        [feel.browIn, feel.browWide, brow],
+        [feel.browMid, feel.browWide, brow],
+        [feel.browOut, 0, brow],
+        [feel.lidTop, 0, lid],
+        [feel.lidBottom, 0, lid],
+        [feel.corner, feel.cornerWide, corner],
+      ] as const;
+    for (let k = 0; k < 12; k++) {
+      const [up, wide, [rx, ry]] = moves[k % 6],
+        out = (k < 6 ? -wide : wide) * thin;
+      spots.set([at[j][k * 2], at[j][k * 2 + 1], (out * ax + up * ay) * u, (out * ay - up * ax) * u], k * 4);
+      reach.set([rx * thin * u, ry * u], k * 2);
+    }
+  }
+
   /** The part of the drawing that suits a canvas: head and shoulders, standing on the bottom edge. */
   frame(width: number, height: number, breath = 0): [number, number, number, number] {
     const [W, H] = this.data.size,
@@ -373,6 +436,18 @@ export class TurnHead {
     gl.uniform1f(turn.u("t"), t);
     gl.uniform2fv(turn.u("size"), d.size);
     gl.uniform4f(turn.u("view"), ...(view as [number, number, number, number]));
+    const feel =
+      this.data.feel && pose.feel && Object.values(pose.feel).some((v) => Math.abs(v) > 1e-4) ? pose.feel : null;
+    gl.uniform1i(turn.u("feel"), feel ? 1 : 0);
+    if (feel)
+      for (const [side, j] of [
+        ["A", i],
+        ["B", i + 1],
+      ] as const) {
+        this.bend(j, feel, this.spots, this.reach);
+        gl.uniform4fv(turn.u(`spot${side}`), this.spots);
+        gl.uniform2fv(turn.u(`reach${side}`), this.reach);
+      }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
