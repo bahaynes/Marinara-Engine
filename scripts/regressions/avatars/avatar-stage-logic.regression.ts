@@ -4,6 +4,7 @@
  *   - the cast is uncapped, with the budget's frame rates and pixel-ratio caps; in the
  *     one shared loop only the speaking avatar draws at the talking rate, every other one at the idle rate,
  *     and a phone is under load when one draw of every avatar is slow, whichever avatars share a tick;
+ *   - with two or more avatars only the speaker is lit: the last one stays, and the user's persona gives way to the cast;
  *   - the owner's lip sync, blink and idle-motion switches (and reduced motion) shape every frame;
  *   - PNGTuber pictures resolve to stored files or the owner's sprites, expression sprites first;
  *   - expression sprites can preview a PNGTuber setup, but only a saved, enabled setup shows in chats;
@@ -27,6 +28,8 @@ import {
   avatarTargetFps,
   chatAvatarAgentIds,
   chatAvatarParticipants,
+  lastStageSpeaker,
+  nextStageSpeaker,
   pickAvatarKind,
   recordAvatarDrawCost,
   resolveAvatarImage,
@@ -393,6 +396,36 @@ assert.match(
   client("components/agents/AgentEditor.tsx"),
   /const AvatarAgentSetup = lazy\(\(\) =>\n {2}import\("\.\.\/\.\.\/features\/avatars\/setup\/AvatarAgentSetup"\)/u,
   "the setup loads only on an avatar agent's page",
+);
+
+// ── Only the speaker is lit ──
+const me = new Set(["me"]);
+assert.equal(nextStageSpeaker(null, [], me), null, "nobody has spoken yet");
+assert.equal(nextStageSpeaker(null, ["ann"], me), "ann");
+assert.equal(nextStageSpeaker("ann", [], me), "ann", "the last speaker stays through narration");
+assert.equal(nextStageSpeaker("bob", ["ann", "bob"], me), "bob", "a speaker is not cut off");
+assert.equal(nextStageSpeaker("me", ["me", "ann"], me), "ann", "the user's long line gives way to the reply");
+assert.equal(nextStageSpeaker("ann", ["ann", "me"], me), "ann");
+assert.equal(nextStageSpeaker("ann", ["me"], me), "me");
+const cast = [
+  { owner: { ownerType: "character" as const, ownerId: "ann" }, name: "Ann" },
+  { owner: { ownerType: "character" as const, ownerId: "bob" }, name: "Bob" },
+  { owner: { ownerType: "persona" as const, ownerId: "me" }, name: "Me" },
+];
+const any = () => true;
+const reply = (content: string, characterId: string | null = null) => ({ role: "assistant", characterId, content });
+assert.equal(lastStageSpeaker([], cast, me, any), null);
+assert.equal(lastStageSpeaker([reply("Hi.", "bob")], cast, me, any), "bob");
+assert.equal(
+  lastStageSpeaker([reply('Ann: "Hi."\n\nBob nods. "Hello."')], cast, me, any),
+  "bob",
+  "a reply for the whole group opens on its last speaker",
+);
+assert.equal(lastStageSpeaker([reply("Hi.", "bob"), { role: "user", content: "Hey" }], cast, me, any), "me");
+assert.equal(
+  lastStageSpeaker([reply("Hi.", "bob"), { role: "user", content: "Hey" }], cast, me, (id) => id !== "me"),
+  "bob",
+  "a persona without an avatar is passed over",
 );
 
 console.log("avatar stage logic regression passed");

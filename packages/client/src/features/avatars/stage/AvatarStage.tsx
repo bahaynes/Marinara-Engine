@@ -40,19 +40,23 @@ import {
   type AvatarRenderer,
   type AvatarStageProps,
 } from "../contract";
-import { createAvatarDirector } from "../director/avatar-director";
+import { createAvatarDirector, isUserPersona } from "../director/avatar-director";
 import { buildPngtuberLayersFromSprites } from "../renderers/pngtuber/pngtuber-layers";
 import {
   AVATAR_PHONE_QUERY,
+  AVATAR_SPEAKER_FADE_DEFAULT,
   applyAvatarFeatures,
   avatarDrawDue,
   avatarsUnderLoad,
+  lastStageSpeaker,
+  nextStageSpeaker,
   ownerKey,
   recordAvatarDrawCost,
   resolveAvatarImage,
   selectStageAvatars,
   withSpriteAvatar,
   type AvatarDrawClock,
+  type AvatarSpeakerFade,
   type StageAvatar,
   type StageAvatarSummary,
 } from "./avatar-stage-logic";
@@ -73,6 +77,10 @@ export interface AvatarStageLayout {
   scaleMultiplier?: number;
   /** Each 3D avatar's framing, by owner id (portrait when unset). */
   framings?: Record<string, AvatarFraming>;
+  /** With two or more avatars, how the ones not speaking fade. */
+  speakerFade?: AvatarSpeakerFade;
+  /** The chat's messages, to open on whoever spoke last; without them the first avatar opens. */
+  messages?: readonly { role: string; characterId?: string | null; content: string }[];
   /** Arrange mode, turned on in Chat Settings: avatars can be dragged and moved with the arrow keys. */
   editing?: boolean;
   onPlacementChange?: (placementKey: string, placement: SpritePlacement) => void;
@@ -143,6 +151,8 @@ export function AvatarStage({
   scale = 1,
   scaleMultiplier = 1,
   framings,
+  speakerFade = AVATAR_SPEAKER_FADE_DEFAULT,
+  messages,
   editing = false,
   onPlacementChange,
   onShownChange,
@@ -255,6 +265,35 @@ export function AvatarStage({
     setSlotsVersion((version) => version + 1);
   }, []);
 
+  // Who is lit: whoever last spoke here, or before that the last speaker in the messages. Only mounted avatars count,
+  // so one that cannot load never leaves the stage empty.
+  const personaIds = useMemo(
+    () => new Set(participants.filter(isUserPersona).map(({ owner }) => owner.ownerId)),
+    [participants],
+  );
+  const [spoke, setSpoke] = useState<{ chatId: string; ownerId: string } | null>(null);
+  const isMounted = (ownerId: string) => slotsRef.current.has(ownerId);
+  const fades = shown.length > 1 && speakerFade.othersOpacity < 1;
+  const litOwnerId = !fades
+    ? null
+    : spoke?.chatId === chatId && isMounted(spoke.ownerId)
+      ? spoke.ownerId
+      : (lastStageSpeaker(messages ?? [], participants, personaIds, isMounted) ??
+        shown.find(({ participant }) => isMounted(participant.owner.ownerId))?.participant.owner.ownerId ??
+        null);
+  // Avatars that share the stage one at a time each get the size and spot of a lone avatar, and Arrange moves the
+  // visible one for all of them; dimmed avatars are all lit up and moved one by one.
+  const oneAtATime = fades && speakerFade.othersOpacity === 0;
+  const opacityOf = (ownerId: string) =>
+    (editing && !oneAtATime) || litOwnerId === null || ownerId === litOwnerId ? 1 : speakerFade.othersOpacity;
+  const moveEveryAvatar = (_key: string, placement: SpritePlacement) => {
+    for (const { participant } of shown) onPlacementChange?.(avatarPlacementKey(participant.owner.ownerId), placement);
+  };
+  const layoutCount = oneAtATime ? 1 : shown.length;
+  const opacityOfRef = useRef(opacityOf);
+  opacityOfRef.current = opacityOf;
+  const fadeMs = speakerFade.seconds * 1000;
+
   const paused = effectsPaused || !onScreen || covered;
   useEffect(() => {
     const slots = slotsRef.current;
@@ -265,6 +304,8 @@ export function AvatarStage({
     // One loop, one clock per avatar: the speaking avatar draws at the talking rate, the others at the idle rate.
     const clocks = new Map<string, AvatarDrawClock>();
     let underLoad = false;
+    let speaker: string | null = null;
+    const lastVisible = new Map<string, number>();
     const tick = (now: number) => {
       frameRequest = requestAnimationFrame(tick);
       let drew = false;
@@ -277,15 +318,22 @@ export function AvatarStage({
         clock.lastDrawMs = now;
         const frame = applyAvatarFeatures(director.frame(ownerId, now), slot.features, reducedMotion);
         clock.talking = frame.state === "talking";
+        // A fully faded avatar still listens for its next line but is not drawn.
+        if (opacityOfRef.current(ownerId) > 0) lastVisible.set(ownerId, now);
+        if (now - (lastVisible.get(ownerId) ?? loopStarted) > fadeMs + 100) continue;
         slot.renderer.update(frame, dtMs);
         recordAvatarDrawCost(clock, performance.now() - started);
         drew = true;
       }
       if (drew) underLoad = avatarsUnderLoad(clocks.values(), phone);
+      const talkingIds = [...clocks].filter(([, clock]) => clock.talking).map(([ownerId]) => ownerId);
+      const next = nextStageSpeaker(speaker, talkingIds, personaIds);
+      if (next !== null && next !== speaker) setSpoke({ chatId, ownerId: next });
+      speaker = next;
     };
     frameRequest = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameRequest);
-  }, [director, paused, phone, reducedMotion, slotsVersion]);
+  }, [chatId, director, fadeMs, paused, personaIds, phone, reducedMotion, slotsVersion]);
 
   if (shown.length === 0) return null;
 
@@ -306,7 +354,7 @@ export function AvatarStage({
           placements?.[key] ??
             placements?.[`${ownerId}:full-body`] ??
             placements?.[ownerId] ??
-            getDefaultSpritePlacement(avatar.index, shown.length, ownerSide),
+            getDefaultSpritePlacement(oneAtATime ? 0 : avatar.index, layoutCount, ownerSide),
         );
         return (
           <AvatarSlot
@@ -318,10 +366,12 @@ export function AvatarStage({
             sprites={isAvatar3dKind(avatar.kind) ? undefined : (sprites ?? null)}
             placementKey={key}
             placement={placement}
-            count={shown.length}
+            count={layoutCount}
+            opacity={opacityOf(ownerId)}
+            fadeSeconds={speakerFade.seconds}
             scale={(ownerSettings?.fullBodySpriteScale ?? scale) * scaleMultiplier}
             framing={framings?.[ownerId] ?? "portrait"}
-            editing={editing}
+            editing={editing && opacityOf(ownerId) > 0}
             phone={phone}
             reducedMotion={reducedMotion}
             stageRef={stageRef}
@@ -330,7 +380,7 @@ export function AvatarStage({
             releaseLabel={t("ui.chat.charactersprite.releaseToSave")}
             moveHelp={t("avatars.stage.moveHelp")}
             onSlot={setSlot}
-            onPlacementChange={onPlacementChange}
+            onPlacementChange={oneAtATime ? moveEveryAvatar : onPlacementChange}
           />
         );
       })}
@@ -358,6 +408,8 @@ function AvatarSlot({
   placementKey,
   placement,
   count,
+  opacity,
+  fadeSeconds,
   scale,
   framing,
   editing,
@@ -383,6 +435,8 @@ function AvatarSlot({
   placementKey: string;
   placement: SpritePlacement;
   count: number;
+  opacity: number;
+  fadeSeconds: number;
   scale: number;
   framing: AvatarFraming;
   editing: boolean;
@@ -451,9 +505,11 @@ function AvatarSlot({
         top: `${current.y}%`,
         zIndex: dragging ? 40 : 10 + avatar.index,
         touchAction: editing ? "none" : "auto",
+        opacity,
+        transition: `opacity ${fadeSeconds}s ease-in-out`,
         "--avatar-scale": Math.max(SPRITE_DISPLAY_SCALE_MIN, Math.min(SPRITE_DISPLAY_SCALE_MAX, scale)),
       }) as CSSProperties,
-    [avatar.index, current.x, current.y, dragging, editing, scale],
+    [avatar.index, current.x, current.y, dragging, editing, fadeSeconds, opacity, scale],
   );
 
   return (
@@ -473,6 +529,7 @@ function AvatarSlot({
       <canvas
         ref={setCanvas}
         role="img"
+        aria-hidden={opacity === 0 || undefined}
         aria-label={label}
         tabIndex={editing ? 0 : undefined}
         title={editing ? moveHelp : undefined}

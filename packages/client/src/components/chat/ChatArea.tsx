@@ -182,7 +182,12 @@ import {
 } from "./local-sprite-visual-settings";
 import type { AvatarLayoutControls } from "./AvatarLayoutSettings";
 import type { AvatarFraming } from "../../features/avatars/contract";
-import { sameStageAvatars, type StageAvatarSummary } from "../../features/avatars/stage/avatar-stage-logic";
+import {
+  AVATAR_SPEAKER_FADE_DEFAULT,
+  sameStageAvatars,
+  type AvatarSpeakerFade,
+  type StageAvatarSummary,
+} from "../../features/avatars/stage/avatar-stage-logic";
 import {
   SPRITE_DISPLAY_OPACITY_MAX,
   SPRITE_DISPLAY_OPACITY_MIN,
@@ -2544,6 +2549,10 @@ const LocalChatArea = memo(function LocalChatArea({
       })),
     [patchLocalSpriteVisualSettings],
   );
+  const handleAvatarSpeakerFadeChange = useCallback(
+    (avatarSpeakerFade: AvatarSpeakerFade) => patchLocalSpriteVisualSettings({ avatarSpeakerFade }),
+    [patchLocalSpriteVisualSettings],
+  );
   const handleResetAvatarPlacements = useCallback(() => {
     if (!chat?.id) return;
     pendingSpritePlacements.current = Object.fromEntries(
@@ -2565,6 +2574,7 @@ const LocalChatArea = memo(function LocalChatArea({
       ? (localSpriteVisualSettings.fullBodySpriteScale ?? gameFullBodySpriteScale)
       : fullBodySpriteScale;
   const avatarFramings = localSpriteVisualSettings.avatarFramings;
+  const avatarSpeakerFade = localSpriteVisualSettings.avatarSpeakerFade;
   const avatarLayout = useMemo<AvatarLayoutControls>(
     () => ({
       avatars: stageAvatars,
@@ -2575,18 +2585,22 @@ const LocalChatArea = memo(function LocalChatArea({
         ]),
       ),
       framings: avatarFramings ?? {},
+      speakerFade: avatarSpeakerFade ?? AVATAR_SPEAKER_FADE_DEFAULT,
       hasPlacements: Object.keys(spritePlacements).some((key) => key.endsWith(":avatar")),
       arranging: spriteArrangeMode,
       onToggleArrange: toggleSpriteArrange,
       onScaleChange: handleAvatarScaleChange,
       onFramingChange: handleAvatarFramingChange,
+      onSpeakerFadeChange: handleAvatarSpeakerFadeChange,
       onResetPlacements: handleResetAvatarPlacements,
     }),
     [
       avatarFramings,
       avatarScale,
+      avatarSpeakerFade,
       handleAvatarFramingChange,
       handleAvatarScaleChange,
+      handleAvatarSpeakerFadeChange,
       handleResetAvatarPlacements,
       spriteArrangeMode,
       spriteCharacterVisualSettings,
@@ -2601,6 +2615,7 @@ const LocalChatArea = memo(function LocalChatArea({
       characterVisualSettings: spriteCharacterVisualSettings,
       scale: avatarScale,
       framings: avatarFramings,
+      speakerFade: avatarSpeakerFade,
       editing: spriteArrangeMode,
       onPlacementChange: handleSpritePlacementChange,
       onShownChange: handleStageAvatarsChange,
@@ -2610,6 +2625,7 @@ const LocalChatArea = memo(function LocalChatArea({
     [
       avatarFramings,
       avatarScale,
+      avatarSpeakerFade,
       handleSpritePlacementChange,
       handleStageAvatarsChange,
       spriteArrangeMode,
@@ -2663,9 +2679,11 @@ const LocalChatArea = memo(function LocalChatArea({
       expressionAvatarsEnabled: expressionAvatarsPreferenceEnabled,
       characterOverrides: spriteCharacterVisualSettings,
       avatarFramings,
+      avatarSpeakerFade,
     }),
     [
       avatarFramings,
+      avatarSpeakerFade,
       expressionAvatarsPreferenceEnabled,
       expressionSpriteOpacity,
       expressionSpriteScale,

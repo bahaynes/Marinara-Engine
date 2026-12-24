@@ -2373,6 +2373,7 @@ interface GameSurfaceProps {
     | "characterVisualSettings"
     | "scale"
     | "framings"
+    | "speakerFade"
     | "editing"
     | "onPlacementChange"
     | "onShownChange"

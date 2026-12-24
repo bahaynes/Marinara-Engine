@@ -35,6 +35,8 @@ Open **Agents**, open **2D Avatars** or **3D Avatars**, and use the **Avatars** 
 3. Select **Arrange** to move avatars. Drag them with a mouse or finger, or focus one and use the arrow keys (hold <kbd>Shift</kbd> to move further).
 4. Select **Done**. Avatars stay where you put them and clicks go to the chat again. **Reset** puts every avatar back.
 
+When two or more avatars show, only the one speaking is visible, and the last speaker stays until someone else speaks. **Opacity when not speaking** (0% by default) keeps the others on screen, dimmed; 100% turns the fade off. **Fade time** sets how long the change takes. At 0% every avatar uses the same default spot and size, so the speakers swap in place, and **Arrange** moves that spot for all of them.
+
 A 3D avatar also has **Framing**: **Portrait** shows head and shoulders (the default), **Half body** shows down to the hips, and **Full body** shows the whole model. The avatar keeps its size and a taller framing shows more of the model. 2D avatars have no framing.
 
 The layout is saved for that chat on this device. It does not sync to other devices. The Expression Engine's own **Arrange** button moves avatars too.

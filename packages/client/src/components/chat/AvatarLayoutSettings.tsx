@@ -7,7 +7,11 @@ import { UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { isAvatar3dKind } from "@marinara-engine/shared";
 import { AVATAR_FRAMINGS, type AvatarFraming } from "../../features/avatars/contract";
-import type { StageAvatarSummary } from "../../features/avatars/stage/avatar-stage-logic";
+import {
+  AVATAR_SPEAKER_FADE_MAX_SECONDS,
+  type AvatarSpeakerFade,
+  type StageAvatarSummary,
+} from "../../features/avatars/stage/avatar-stage-logic";
 import { Select } from "../ui/Select";
 import { AgentSettingsActionButton, AgentSettingsSegmentedControl, SpriteRangeSlider } from "./AgentSettingsControls";
 import { SPRITE_DISPLAY_SCALE_PERCENT_MAX, SPRITE_DISPLAY_SCALE_PERCENT_MIN } from "./sprite-display-modes";
@@ -19,12 +23,15 @@ export interface AvatarLayoutControls {
   scales: Readonly<Record<string, number>>;
   /** Each 3D avatar's framing, by owner id (portrait when unset). */
   framings: Readonly<Record<string, AvatarFraming>>;
+  /** How the avatars that are not speaking fade, for the whole chat. */
+  speakerFade: AvatarSpeakerFade;
   /** An avatar has a saved position. */
   hasPlacements: boolean;
   arranging: boolean;
   onToggleArrange: () => void;
   onScaleChange: (ownerId: string, scale: number) => void;
   onFramingChange: (ownerId: string, framing: AvatarFraming) => void;
+  onSpeakerFadeChange: (fade: AvatarSpeakerFade) => void;
   onResetPlacements: () => void;
 }
 
@@ -107,6 +114,29 @@ export function AvatarLayoutSettings({ chatId, layout }: { chatId: string; layou
               onChange={(framing) => layout.onFramingChange(selected.ownerId, framing)}
             />
           </div>
+        </div>
+      )}
+
+      {layout.avatars.length > 1 && (
+        <div className="mt-2 grid gap-2 @lg:grid-cols-2">
+          <SpriteRangeSlider
+            label={localizeUi("avatars.layout.othersOpacity")}
+            value={Math.round(layout.speakerFade.othersOpacity * 100)}
+            min={0}
+            max={100}
+            step={5}
+            suffix="%"
+            onChange={(percent) => layout.onSpeakerFadeChange({ ...layout.speakerFade, othersOpacity: percent / 100 })}
+          />
+          <SpriteRangeSlider
+            label={localizeUi("avatars.layout.fadeTime")}
+            value={layout.speakerFade.seconds}
+            min={0}
+            max={AVATAR_SPEAKER_FADE_MAX_SECONDS}
+            step={0.1}
+            suffix=" s"
+            onChange={(seconds) => layout.onSpeakerFadeChange({ ...layout.speakerFade, seconds })}
+          />
         </div>
       )}
 

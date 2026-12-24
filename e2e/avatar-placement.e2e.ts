@@ -163,6 +163,10 @@ async function checkGroupSpeaker(page: Page, chatId: string, speakerId: string, 
         message: `${groupMode}: Pantalone speaks and the real renderer changes its picture`,
       })
       .toMatchObject({ talked: true, mouth: true, painted: true });
+    const avatar = (ownerId: string) => page.locator(`[data-avatar-owner="${ownerId}"]`);
+    await expect(avatar(speakerId), `${groupMode}: the speaker shows`).toHaveCSS("opacity", "1");
+    for (const ownerId of otherIds)
+      await expect(avatar(ownerId), `${groupMode}: the others are faded out`).toHaveCSS("opacity", "0");
     const observed = await frames();
     for (const ownerId of otherIds)
       expect(observed[ownerId]?.talked ?? false, `${groupMode}: another avatar stays quiet`).toBe(false);
@@ -286,7 +290,7 @@ for (const mode of ["roleplay", "game"] as const) {
         for (const character of eligible) {
           const avatar = stage.locator(`[data-avatar-owner="${character.id}"]`);
           await expect(avatar).toHaveAttribute("data-avatar-kind", kind);
-          const canvas = avatar.getByRole("img");
+          const canvas = avatar.locator("canvas");
           await expect(canvas).toBeInViewport();
           await expect.poll(async () => (await drawnRows(canvas)).top, { timeout: 30_000 }).toBeGreaterThanOrEqual(0);
         }
@@ -522,6 +526,48 @@ for (const mode of ["roleplay", "game"] as const) {
       if (mode === "game") await expect(narration).toContainText("The workshop is quiet.");
       await expect(vrm).toHaveAttribute("data-avatar-kind", "vrm", { timeout: 60_000 });
       await expect(png).toHaveAttribute("data-avatar-kind", "pngtuber", { timeout: 60_000 });
+      const drawer = page.locator(".mari-chat-settings-drawer");
+      const avatars = drawer.locator(`#chat-settings-agent-menu-${chatId}-avatars`);
+      const openAvatars = async () => {
+        await page.locator("[data-chat-settings-button]").filter({ visible: true }).first().click();
+        const agents = drawer.locator(`[data-chat-settings-section="${mode}-agents"]`);
+        const header = agents.getByRole("button", { name: "Agents", exact: true });
+        await expect(header).toBeVisible();
+        if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+        await avatars.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await expect(avatars.getByRole("combobox", { name: "Avatar" })).toBeVisible();
+      };
+      const closeDrawer = async () => {
+        await drawer.getByRole("button", { name: "Close Chat Settings" }).first().click();
+        await expect(drawer).toHaveCount(0);
+      };
+
+      // Only the last speaker shows, on the spot every avatar shares; Arrange moves that spot for all of them.
+      await expect(vrm).toHaveCSS("opacity", "1");
+      await expect(png).toHaveCSS("opacity", "0");
+      expect(await left(png)).toBe(await left(vrm));
+      const shared = await left(vrm);
+      await openAvatars();
+      await avatars.getByRole("button", { name: "Arrange", exact: true }).click();
+      await closeDrawer();
+      await expect(png).toHaveCSS("pointer-events", "none");
+      await vrmCanvas.focus();
+      await vrmCanvas.press("ArrowLeft");
+      await expect.poll(() => left(vrm)).toBeLessThan(shared);
+      await expect.poll(async () => (await left(png)) - (await left(vrm))).toBe(0);
+      await openAvatars();
+      await avatars.getByRole("button", { name: "Done", exact: true }).click();
+      await avatars.getByRole("button", { name: "Reset", exact: true }).click();
+      // At 100% nobody fades and each avatar has its own spot.
+      const others = avatars.getByRole("slider", { name: "Opacity when not speaking" });
+      await expect(others).toHaveValue("0");
+      await others.focus();
+      await others.press("End");
+      await expect(others).toHaveValue("100");
+      await closeDrawer();
+      await expect(png).toHaveCSS("opacity", "1");
+      await expect.poll(async () => (await left(png)) !== (await left(vrm))).toBe(true);
+
       for (const canvas of [vrmCanvas, pngCanvas]) {
         await expect.poll(async () => (await drawnRows(canvas)).top, { timeout: 30_000 }).toBeGreaterThanOrEqual(0);
       }
@@ -540,21 +586,6 @@ for (const mode of ["roleplay", "game"] as const) {
         await expect.poll(async () => (await drawnRows(vrmCanvas)).bottom).toBe(height - 1);
       }
 
-      const drawer = page.locator(".mari-chat-settings-drawer");
-      const avatars = drawer.locator(`#chat-settings-agent-menu-${chatId}-avatars`);
-      const openAvatars = async () => {
-        await page.locator("[data-chat-settings-button]").filter({ visible: true }).first().click();
-        const agents = drawer.locator(`[data-chat-settings-section="${mode}-agents"]`);
-        const header = agents.getByRole("button", { name: "Agents", exact: true });
-        await expect(header).toBeVisible();
-        if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
-        await avatars.evaluate((element) => element.scrollIntoView({ block: "center" }));
-        await expect(avatars.getByRole("combobox", { name: "Avatar" })).toBeVisible();
-      };
-      const closeDrawer = async () => {
-        await drawer.getByRole("button", { name: "Close Chat Settings" }).first().click();
-        await expect(drawer).toHaveCount(0);
-      };
       const pick = (ownerId: string) =>
         chooseOption(page, avatars.getByRole("combobox", { name: "Avatar" }), ownerId === pip.id ? "Pip" : "Maukie");
       const framing = (name: string) => avatars.getByRole("button", { name, exact: true });

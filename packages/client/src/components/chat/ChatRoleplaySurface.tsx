@@ -2007,6 +2007,8 @@ function RoleplayContent({
               scale={fullBodySpriteScale}
               scaleMultiplier={visualNovel ? vnSpriteScale : 1}
               framings={spriteVisualSettings?.avatarFramings}
+              speakerFade={spriteVisualSettings?.avatarSpeakerFade}
+              messages={msgPayload}
               editing={spriteArrangeMode}
               onPlacementChange={onSpritePlacementChange}
               onShownChange={onAvatarsShown}
