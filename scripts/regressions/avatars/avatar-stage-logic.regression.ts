@@ -326,6 +326,16 @@ assert.equal(
   "character",
   "playing as a character card uses that character's avatar",
 );
+assert.equal(
+  chatAvatarParticipants(["cast"], new Map([["cast", { name: "Ava", library: "persona" as const }]]))[0]?.inCast,
+  true,
+  "a persona card in a character slot is part of the cast",
+);
+assert.equal(
+  chatAvatarParticipants([], characterMap, { id: "me", source: "persona", name: "Sam" })[0]?.inCast,
+  undefined,
+  "the user's own persona is not",
+);
 assert.deepEqual(
   chatAvatarParticipants(["moved-cast"], new Map([["moved-cast", { name: "Ava", library: "persona" as const }]]), {
     id: "moved-player",

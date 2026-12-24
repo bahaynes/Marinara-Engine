@@ -223,7 +223,11 @@ export function chatAvatarParticipants(
   for (const id of characterIds) {
     const character = characterMap.get(id);
     if (character)
-      participants.push({ owner: { ownerType: character.library ?? "character", ownerId: id }, name: character.name });
+      participants.push({
+        owner: { ownerType: character.library ?? "character", ownerId: id },
+        name: character.name,
+        ...(character.library === "persona" ? { inCast: true } : {}),
+      });
   }
   if (persona?.id) {
     participants.push({

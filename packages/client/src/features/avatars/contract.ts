@@ -91,6 +91,9 @@ export interface AvatarParticipant {
   owner: AvatarOwnerRef;
   /** Display name, matched against Game Master speaker names. */
   name: string;
+  /** Fills a character slot of the chat. A persona-library card there speaks like any character; without this a
+   *  persona is the user's own. */
+  inCast?: boolean;
 }
 
 export interface AvatarStreamUpdate {

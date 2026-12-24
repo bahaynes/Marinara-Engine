@@ -54,7 +54,8 @@ director.AVATAR_DIRECTOR_FORK.holdFace = false; // fork: test upstream's relaxin
 const { createSpeechClock, followMouthEnvelope } =
   await import("../../../packages/client/src/features/avatars/director/speech-clock.js");
 const replyText = await import("../../../packages/client/src/features/avatars/director/reply-text.js");
-const { publishAvatarGameLine } = await import("../../../packages/client/src/features/avatars/director/game-line-feed.js");
+const { publishAvatarGameLine } =
+  await import("../../../packages/client/src/features/avatars/director/game-line-feed.js");
 
 // ── Reading the visible reply ──
 const segmentTexts = (text: string, from: number, done: boolean) => {
@@ -580,6 +581,46 @@ assert.equal(gameFrame.label, "furious_glare", "the last line's face stays");
 assert.equal(staleTalking, 0, "an old line is not spoken while narration shows");
 afterNarration.dispose();
 await flush();
+
+// A persona-library card in a character slot speaks and feels the reply; the user's own persona does neither.
+for (const inCast of [true, false]) {
+  const cast = director.createAvatarDirector(
+    { chatId: "cast-chat", mode: "roleplay", reducedMotion: false },
+    {
+      classify: async (request: { texts: string[] }) => ({
+        results: request.texts.map(answer),
+        tier: "local-model" as const,
+        model: "stub",
+        latencyMs: 1,
+      }),
+      prepareModel,
+    },
+  );
+  cast.setParticipants([
+    { owner: { ownerType: "persona", ownerId: "enora" }, name: "Enora", ...(inCast ? { inCast } : {}) },
+  ]);
+  cast.pushStreamText({
+    chatId: "cast-chat",
+    messageId: null,
+    text: 'She beams at you. "This is so wonderful, really!"',
+    speakerOwnerId: null,
+    done: true,
+  });
+  let castOpen = 0;
+  let castTalked = false;
+  for (let index = 0; index < 200; index += 1) {
+    t += 16;
+    const frame = cast.frame("enora", t);
+    castOpen = Math.max(castOpen, frame.mouthOpen);
+    castTalked ||= frame.state === "talking";
+    await flush();
+  }
+  assert.equal(castTalked, inCast, "only a persona card in the cast talks");
+  assert.equal(castOpen > 0.3, inCast, "only a persona card in the cast moves its mouth");
+  assert.equal(cast.frame("enora", t).emotion !== "neutral", inCast, "only a persona card in the cast shows moods");
+  cast.dispose();
+  await flush();
+}
 
 // A Game thought (or the player's own input) changes the face, never the mouth: Game voices skip those lines too.
 {

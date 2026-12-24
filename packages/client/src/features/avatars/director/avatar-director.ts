@@ -183,11 +183,14 @@ function messageSpeakerIsReliable(chatId: string, characterCount: number): boole
   return normalizeGroupChatMode(parseChatMetadata(chat.metadata).groupChatMode) === "individual";
 }
 
+/** The user's own persona, whose lines the reply never speaks; not a persona card playing a character. */
+const isUserPersona = ({ owner, inCast }: AvatarParticipant) => owner.ownerType === "persona" && !inCast;
+
 function newOwner(participant: AvatarParticipant): OwnerState {
   return {
     ownerId: participant.owner.ownerId,
     name: participant.name,
-    isPersona: participant.owner.ownerType === "persona",
+    isPersona: isUserPersona(participant),
     emotion: "neutral",
     weight: 1,
     label: null,
@@ -802,7 +805,7 @@ export function createAvatarDirector(options: AvatarDirectorOptions, hooks: Avat
         const existing = previous.get(participant.owner.ownerId);
         if (existing) {
           existing.name = participant.name;
-          existing.isPersona = participant.owner.ownerType === "persona";
+          existing.isPersona = isUserPersona(participant);
         }
         owners.set(participant.owner.ownerId, existing ?? newOwner(participant));
       }
