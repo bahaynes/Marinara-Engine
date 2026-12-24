@@ -76,7 +76,7 @@ vec4 cubic(sampler2D s,vec2 p){ vec2 q=p-.5,f=fract(q); q-=f; vec2 w0=f*(-.5+f*(
 void main(){ vec2 p=view.xy+vec2(uv.x,1.-uv.y)*view.zw; if(any(lessThan(p,vec2(0)))||any(greaterThan(p,size))){ o=vec4(0); return; }
  vec4 f=texture(flow,vec3(p/size,i)); float h=texture(hard,vec3(p/size,i)).r,q=1.-t;
  vec4 A=cubic(a,bend(p-q*t*f.xy+t*t*f.zw,spotA,reachA)),B=cubic(b,bend(p+q*q*f.xy-t*q*f.zw,spotB,reachB)); o=mix(A,B,mix(t,clamp((t-.35)/.3,0.,1.),h)); o.rgb=min(o.rgb,vec3(o.a));
- if(fade.z>0.){ float k=smoothstep(0.,fade.x,min(p.x,size.x-p.x))*smoothstep(0.,fade.y,fade.z-p.y); o*=k; } }`;
+ if(fade.z>0.){ float k=smoothstep(0.,fade.x,min(p.x-max(view.x,0.),min(view.x+view.z,size.x)-p.x))*smoothstep(0.,fade.y,fade.z-p.y); o*=k; } }`;
 
 function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   const p = gl.createProgram()!;
