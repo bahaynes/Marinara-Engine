@@ -35,7 +35,8 @@ process.stdin.on("data", (c) => (input += c)).on("end", async () => {
   process.stdout.write(JSON.stringify({ status: res.status, text: await res.text() }));
 });`;
 
-// Sessions run as bah, who has no Docker access; bah-nixos's root helper runs mari's two workspace routes for them.
+// Sessions run as bah, who has no Docker access; bah-nixos's root helper runs mari's two workspace routes and
+// the connection, package and embedding routes used below (its ROUTES list) for them.
 const HELPER = "/run/current-system/sw/bin/marinara-ops";
 const WORKSPACE_ROUTE = /^\/api\/professor-mari\/workspace\/db\/(action|command)$/u;
 
@@ -70,11 +71,9 @@ async function requestInContainer(instanceName, method, path, body, timeoutMs) {
   const container = instanceName === "marinara-wife" ? "marinara-wife" : "marinara";
   const helper = needsHelper();
   const endpoint = WORKSPACE_ROUTE.exec(path)?.[1];
-  if (helper && !endpoint)
-    throw new Error(`${method} ${path} needs Docker access: marinara-ops only runs mari, not other Engine routes.`);
   const { code, stdout, stderr } = helper
-    ? await run("/run/wrappers/bin/sudo", ["-n", HELPER, "workspace", container], {
-        input: JSON.stringify({ endpoint, body }),
+    ? await run("/run/wrappers/bin/sudo", ["-n", HELPER, endpoint ? "workspace" : "api", container], {
+        input: JSON.stringify(endpoint ? { endpoint, body } : { method, path, body }),
         timeoutMs,
       })
     : await run(

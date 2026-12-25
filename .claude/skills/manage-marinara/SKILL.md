@@ -62,7 +62,7 @@ TARGET="marinara"        # or TARGET="marinara-wife"
 Sessions run as `bah`, who has no Docker access. Wherever this skill says `docker exec -i "$TARGET" mari ...`, run
 `sudo -n marinara-ops mari "$TARGET" ...` instead. On `marinara-wife` it only runs reads. The helper is bah-nixos's
 `hosts/homeserver/marinara-ops`; it also backs `marinara_idle`, `marinara_deploy` and `scripts/marinara-deploy.py`.
-It runs only `mari`: connections, packages, embedding rebuilds and any other Engine route still need Docker access.
+The MCP's connection, package and embedding tools go through it too. Any other Engine route needs Docker access.
 
 ### A. Health, Integrity & Diagnostics
 ```bash
@@ -168,7 +168,7 @@ other sessions' uncommitted edits ship under the wrong commit.
 ### Step 3: Erin's instance (`marinara-wife`)
 `marinara-deploy.py` automatically deploys `marinara-wife` whenever the rebased tree's `package.json` version is higher (patch, minor, or major) than `marinara-wife`'s running version, reusing the validated candidate image as `:local` while both instances are idle.
 
-Through `marinara-ops` (no Docker access) a deploy never touches `marinara-wife`, version bump or not; the flags below then need `sudo`.
+Through `marinara-ops` (no Docker access) a deploy never touches `marinara-wife`, version bump or not, the nightly's included; its last line says when hers is behind. For the flags below Ben runs `sudo -u bah -g docker python3 scripts/marinara-deploy.py ...`.
 
 To deploy `marinara-wife` outside of version bumps (only when Ben says Erin wants it):
 ```bash
@@ -178,7 +178,7 @@ python3 scripts/marinara-deploy.py deploy [REF] --wife-only   # marinara-wife al
 Both wait for idle before each recreate, keep `:local-prev` as the rollback image and check `/api/health`.
 Don't build `:local` by hand; extend the script if it lacks a mode you need.
 
-### Nightly deploys (primary + conditional wife upgrades)
+### Nightly deploys (primary only; the report says when `marinara-wife` is behind)
 bah-nixos's `marinara-rebase` systemd timer (01:00) runs this checkout's `scripts/marinara-rebase.py` (edits are live on the next run, no NixOS rebuild; the unit holds only the schedule, user and PATH). It rebases `custom-mods` onto `upstream/staging` in `~/.cache/marinara-rebase/repo`, runs `pnpm check` and `pnpm regression`, and when they pass builds `marinara-engine:nightly` and recreates `marinara` once both instances are idle (until 03:30), rolling back to `marinara-engine:nightly-prev` if `/api/health` doesn't report the new commit. When the rebase includes an upstream version bump (patch/minor/major), `marinara-deploy.py` also tags the candidate as `:local` and updates `marinara-wife`. It skips deploys when `storage-format.json` changed. The report is `~/.claude/handoffs/marinara-nightly-rebase.md`; `/api/health`'s `commit` is a `nightly/rebased` commit, not a `custom-mods` one. A manual deploy to `marinara` replaces the nightly until the next night.
 
 ---

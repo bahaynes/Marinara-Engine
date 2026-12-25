@@ -160,6 +160,14 @@ def prepared_rebase(up, fork):
 
 def check_local_backend():
     """Verify the local LLM backend container behind llm-proxy is running and healthy before invoking OpenCode."""
+    if not os.access("/var/run/docker.sock", os.W_OK):  # the units have no Docker access: ask bah-nixos's root helper
+        r = subprocess.run(["/run/wrappers/bin/sudo", "-n", "/run/current-system/sw/bin/marinara-ops", "idle"],
+                           capture_output=True, text=True)
+        try:
+            problem = json.loads(r.stdout)["backend"]
+        except (ValueError, KeyError):
+            problem = f"marinara-ops could not check the local LLM backend: {(r.stderr or r.stdout).strip()[-200:]}"
+        return not problem, problem
     backend_names = ("inkling-backend", "llama-backend", "strata-backend")
     running = []
     for name in backend_names:
@@ -1937,12 +1945,13 @@ def rebuild_packages(ids, old_base, fork, upstream):
 
 
 def deploy():
-    """Deploys the scratch clone to marinara with the fork's own scripts/marinara-deploy.py, the same path (and
-    lock) a manual or agent deploy takes. Returns one line for the report."""
+    """Deploys the scratch clone's HEAD to marinara with the fork's own scripts/marinara-deploy.py, the same path (and
+    lock) a manual or agent deploy takes. By commit, not --tree: marinara-ops builds from the dev repo, which has it
+    as nightly/rebased by now. Returns one line for the report."""
     script = f"{WORK}/scripts/marinara-deploy.py"
     if not os.path.exists(script):
         return "NOT DEPLOYED: this custom-mods has no scripts/marinara-deploy.py"
-    r = subprocess.run(["python3", "-I", script, "deploy", "--tree", WORK, "--until", DEPLOY_CUTOFF,
+    r = subprocess.run(["python3", "-I", script, "deploy", "HEAD", "--until", DEPLOY_CUTOFF,
                         "--retry-seconds", DEPLOY_RETRY_SECONDS], capture_output=True, text=True, timeout=10800)
     lines = (r.stdout + r.stderr).strip().splitlines() or ["NOT DEPLOYED: marinara-deploy.py printed nothing"]
     return lines[-1].split(" ", 1)[-1]  # drop the HH:MM:SS stamp
