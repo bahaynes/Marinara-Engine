@@ -8,7 +8,7 @@
 // ──────────────────────────────────────────────
 
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, openSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,19 @@ process.stdin.on("data", (c) => (input += c)).on("end", async () => {
   process.stdout.write(JSON.stringify({ status: res.status, text: await res.text() }));
 });`;
 
+// Sessions run as bah, who has no Docker access; bah-nixos's root helper runs mari's two workspace routes for them.
+const HELPER = "/run/current-system/sw/bin/marinara-ops";
+const WORKSPACE_ROUTE = /^\/api\/professor-mari\/workspace\/db\/(action|command)$/u;
+
+function needsHelper() {
+  try {
+    accessSync("/var/run/docker.sock", constants.W_OK);
+    return false;
+  } catch {
+    return existsSync(HELPER);
+  }
+}
+
 function run(command, args, { input, timeoutMs = 120_000 } = {}) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], timeout: timeoutMs });
@@ -55,23 +68,35 @@ async function postInContainer(instanceName, path, body) {
 /** Any method; `body` undefined sends no body (GET, DELETE). */
 async function requestInContainer(instanceName, method, path, body, timeoutMs) {
   const container = instanceName === "marinara-wife" ? "marinara-wife" : "marinara";
-  const { code, stdout, stderr } = await run(
-    "docker",
-    [
-      "exec",
-      "-i",
-      "-e",
-      "NODE_TLS_REJECT_UNAUTHORIZED=0",
-      "-e",
-      "NODE_NO_WARNINGS=1",
-      container,
-      "node",
-      "-e",
-      REQUEST_JS,
-    ],
-    { input: JSON.stringify({ method, path, body }), timeoutMs },
-  );
-  if (code !== 0) throw new Error(`docker exec ${container} failed: ${(stderr || stdout).trim().slice(-500)}`);
+  const helper = needsHelper();
+  const endpoint = WORKSPACE_ROUTE.exec(path)?.[1];
+  if (helper && !endpoint)
+    throw new Error(`${method} ${path} needs Docker access: marinara-ops only runs mari, not other Engine routes.`);
+  const { code, stdout, stderr } = helper
+    ? await run("/run/wrappers/bin/sudo", ["-n", HELPER, "workspace", container], {
+        input: JSON.stringify({ endpoint, body }),
+        timeoutMs,
+      })
+    : await run(
+        "docker",
+        [
+          "exec",
+          "-i",
+          "-e",
+          "NODE_TLS_REJECT_UNAUTHORIZED=0",
+          "-e",
+          "NODE_NO_WARNINGS=1",
+          container,
+          "node",
+          "-e",
+          REQUEST_JS,
+        ],
+        { input: JSON.stringify({ method, path, body }), timeoutMs },
+      );
+  if (code !== 0)
+    throw new Error(
+      `${helper ? "marinara-ops" : "docker exec"} ${container} failed: ${(stderr || stdout).trim().slice(-500)}`,
+    );
   const { status, text } = JSON.parse(stdout);
   let parsed = text;
   try {

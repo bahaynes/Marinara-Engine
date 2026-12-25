@@ -59,6 +59,11 @@ Set the target container in your shell (defaulting to `marinara`):
 TARGET="marinara"        # or TARGET="marinara-wife"
 ```
 
+Sessions run as `bah`, who has no Docker access. Wherever this skill says `docker exec -i "$TARGET" mari ...`, run
+`sudo -n marinara-ops mari "$TARGET" ...` instead. On `marinara-wife` it only runs reads. The helper is bah-nixos's
+`hosts/homeserver/marinara-ops`; it also backs `marinara_idle`, `marinara_deploy` and `scripts/marinara-deploy.py`.
+It runs only `mari`: connections, packages, embedding rebuilds and any other Engine route still need Docker access.
+
 ### A. Health, Integrity & Diagnostics
 ```bash
 # Full database integrity & dangling foreign key audit:
@@ -162,6 +167,8 @@ other sessions' uncommitted edits ship under the wrong commit.
 
 ### Step 3: Erin's instance (`marinara-wife`)
 `marinara-deploy.py` automatically deploys `marinara-wife` whenever the rebased tree's `package.json` version is higher (patch, minor, or major) than `marinara-wife`'s running version, reusing the validated candidate image as `:local` while both instances are idle.
+
+Through `marinara-ops` (no Docker access) a deploy never touches `marinara-wife`, version bump or not; the flags below then need `sudo`.
 
 To deploy `marinara-wife` outside of version bumps (only when Ben says Erin wants it):
 ```bash

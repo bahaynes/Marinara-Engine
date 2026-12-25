@@ -13,6 +13,9 @@
       --wife-only builds the same validated candidate and deploys it to marinara-wife alone, with the same
       idle wait, rollback image (:local-prev) and health check.
 
+Without Docker access (sessions run as bah, who is not in the docker group) both commands go through marinara-ops,
+bah-nixos's root helper. It deploys a checked commit to marinara only; the other flags need sudo.
+
 Refuses: a tree that never passed `pnpm check` + `pnpm regression` (the pre-push hook and the nightly record
 passing trees in ~/.cache/marinara-rebase/validated-trees), a storage-format change (one-way) unless --backup-to DIR
 is given: it then stops marinara and tars the data dir into DIR before recreating, and a second deploy while one runs.
@@ -28,6 +31,7 @@ LOCK = f"{CACHE}/marinara-deploy.lock"
 DATA_DIR = "/nix/faststorage/marinara/data"
 IMAGE = "marinara-engine:nightly"
 WIFE_IMAGE = "marinara-engine:local"
+HELPER = ["/run/wrappers/bin/sudo", "-n", "/run/current-system/sw/bin/marinara-ops"]
 RECENT_CHATS = 10  # a turn bumps its chat's updatedAt, so a running generation is in the newest few
 # (container, in-container URL): marinara serves https, marinara-wife plain http.
 INSTANCES = [("marinara", "https://localhost:7860"), ("marinara-wife", "http://localhost:7860")]
@@ -243,6 +247,10 @@ def deploy(tree, commit, deadline, retry_seconds, allow_untested, force_wife=Fal
             + ("marinara is back on the previous image" if ok2 else f"ROLLBACK FAILED TOO: {text2[-300:]}"))
 
 
+def needs_helper():
+    return not os.access("/var/run/docker.sock", os.W_OK) and os.path.exists(HELPER[-1])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -262,6 +270,8 @@ def main():
     if args.cmd == "deploy" and args.wife_only and args.no_wife:
         parser.error("--wife-only and --no-wife contradict each other")
 
+    if args.cmd == "idle" and needs_helper():
+        return subprocess.run([*HELPER, "idle"]).returncode
     if args.cmd == "idle":
         reason = busy_reason()
         print(json.dumps({"idle": not reason, "reason": reason}))
@@ -278,6 +288,14 @@ def main():
         deadline = datetime.datetime.combine(now.date(), datetime.time.fromisoformat(args.until))
     else:
         deadline = now + datetime.timedelta(minutes=args.wait_minutes)
+    if needs_helper():
+        if args.tree or args.allow_untested or args.wife or args.wife_only or args.backup_to:
+            say("NOT DEPLOYED: --tree, --allow-untested, --wife, --wife-only and --backup-to need Docker access; run this with sudo")
+            return 1
+        wait = max(0, (deadline - now).total_seconds() / 60)
+        commit = git("rev-parse", "--verify", f"{args.ref}^{{commit}}")
+        return subprocess.run([*HELPER, "deploy", commit, "--wait-minutes", f"{wait:.2f}",
+                               "--retry-seconds", str(args.retry_seconds)]).returncode
     if args.tree:
         tree = args.tree
         if git("status", "--porcelain", "--untracked-files=no", cwd=tree):
