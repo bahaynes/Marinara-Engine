@@ -20,16 +20,22 @@ import sys
 
 CONTAINER = os.environ.get("JAM_CONTAINER", "marinara")
 OUT = "/tmp/jam"
+# Without Docker access (bah is not in the docker group), mari goes through bah-nixos's root helper.
+HELPER = "/run/current-system/sw/bin/marinara-ops"
+NO_DOCKER = not os.access("/var/run/docker.sock", os.W_OK) and os.path.exists(HELPER)
+MARI = ["/run/wrappers/bin/sudo", "-n", HELPER, "mari", CONTAINER] if NO_DOCKER else ["docker", "exec", "-i", CONTAINER, "mari"]
 
 
 def mari(*args):
-    r = subprocess.run(["docker", "exec", "-i", CONTAINER, "mari", *args], capture_output=True, text=True)
+    r = subprocess.run([*MARI, *args], capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"mari {' '.join(args[:3])} failed: {r.stderr.strip() or r.stdout[:300]}")
     return json.loads(r.stdout)
 
 
 def api(path, body=None):
+    if NO_DOCKER:
+        sys.exit(f"{path} needs Docker access: marinara-ops only runs mari. bundle and edit work without it.")
     js = (
         'process.env.NODE_TLS_REJECT_UNAUTHORIZED="0";'
         f"fetch('https://127.0.0.1:7860{path}',"
@@ -132,9 +138,12 @@ def bundle(chat_id, last):
     msgs = mari("chats", "messages", chat_id, "--last", str(last))
     files["messages.md"] = "\n".join(f"#{m['postNumber']} {m['role']}:\n{m['content']}\n" for m in msgs)
 
-    scan = api(f"/api/lorebooks/scan/{chat_id}")
-    files["active.md"] = f"Entries active now ({scan.get('totalTokens')} tokens):\n" + "\n".join(
-        f"- {e['name']} [{e['id']}]" for e in scan.get("entries", []))
+    if NO_DOCKER:
+        files["active.md"] = "Not read: the lorebook scan needs Docker access (marinara-ops only runs mari).\n"
+    else:
+        scan = api(f"/api/lorebooks/scan/{chat_id}")
+        files["active.md"] = f"Entries active now ({scan.get('totalTokens')} tokens):\n" + "\n".join(
+            f"- {e['name']} [{e['id']}]" for e in scan.get("entries", []))
 
     files["chat.md"] = "\n".join([
         f"# {chat['name']} [chats {chat_id}] mode={chat['mode']}",
