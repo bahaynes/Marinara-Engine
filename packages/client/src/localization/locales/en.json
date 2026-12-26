@@ -4300,6 +4300,7 @@
   "errors.openSetting": "Open setting",
   "errors.providerPermission": "This phone sends nothing to {{host}} until you allow it.",
   "errors.textExceedsContext": "This text doesn’t fit in the model’s context window. Select a shorter part, or choose a model with a larger window.",
+  "errors.proxyErrorPage": "Couldn’t reach the Marinara server: the proxy in front of it returned an error (HTTP {{status}}). Try again in a moment.",
   "experiences.import.notAnExperienceFile": "This is not an experience file.",
   "extensions.contributions.actions": "Quick actions",
   "extensions.contributions.by": "By {{name}}",
