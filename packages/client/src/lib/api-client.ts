@@ -496,7 +496,10 @@ export const api = {
             (typeof json.message === "string" && json.message) ||
             text.slice(0, 200);
         } catch {
-          detail = text.slice(0, 200) || detail;
+          // An HTML body is a proxy's error page (a Cloudflare Tunnel that lost its connection, say), never our server's.
+          detail = /^\s*<(?:!doctype|html|\?xml)/i.test(text)
+            ? i18n.t("errors.proxyErrorPage", { status: res.status })
+            : text.slice(0, 200) || detail;
         }
       } catch {
         /* couldn't read body */

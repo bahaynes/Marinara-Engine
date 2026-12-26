@@ -3982,6 +3982,7 @@
   "errors.generationTimeout.text": "The model took longer than {{duration}} to answer. Try a faster model, or allow more time.",
   "errors.generationTimeout.video": "The video took longer than {{duration}} to generate. Try again, or allow more time.",
   "errors.openSetting": "Open setting",
+  "errors.proxyErrorPage": "Couldn’t reach the Marinara server: the proxy in front of it returned an error (HTTP {{status}}). Try again in a moment.",
   "extensions.contributions.actions": "Quick actions",
   "extensions.contributions.by": "By {{name}}",
   "extensions.contributions.menuLabel": "Extension tools",
