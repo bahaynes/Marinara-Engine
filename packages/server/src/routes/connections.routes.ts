@@ -11,6 +11,8 @@ import {
   STATUS_POLL_RATE_LIMIT,
   UTILITY_SIDECAR_RATE_LIMIT,
 } from "../middleware/rate-limit.js";
+import { likenessPictureSlots } from "../services/image/pictured-cast.js";
+import { imageConnectionTakesReferences } from "../services/image/writer-reference-pictures.js";
 import { validationDetails } from "../middleware/error-handler.js";
 import {
   IMAGE_DEFAULTS_STORAGE_KEY,
@@ -229,6 +231,8 @@ export async function connectionsRoutes(app: FastifyInstance) {
           takesReferencePictures: itself || !!other,
           takesReferencePicturesItself: itself,
           referencePicturesDrawnBy: (other?.id as string | undefined) ?? null,
+          // custom-mods: Chat Settings says what the Model that draws them does with reference pictures.
+          likenessPictureSlots: likenessPictureSlots(other ?? conn),
         };
       }),
     ),

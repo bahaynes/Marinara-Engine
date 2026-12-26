@@ -3,10 +3,13 @@ import {
   MAX_ILLUSTRATOR_IMAGES_PER_GENERATION,
   MAX_ILLUSTRATOR_RUN_INTERVAL,
   normalizeIllustratorImagesPerGeneration,
+  routeReferencePictures,
   type Chat,
+  type ReferencePictureTarget,
 } from "@marinara-engine/shared";
 import { useTranslation, useTranslation as useUiTranslation } from "react-i18next";
 import { useUpdateChatMetadata } from "../../../hooks/use-chats";
+import { useConnections } from "../../../hooks/use-connections";
 import { AgentDefaultStatus } from "../../../components/chat/AgentSettingsControls";
 import { NeedsModelChip, agentModelNeed } from "../../../components/connections/NeedsModelChip";
 import { ConnectionSelect, type InheritsFrom } from "../../../components/connections/ConnectionSelect";
@@ -82,6 +85,54 @@ export function IllustratorImageConnectionSelect({
       <AgentDefaultStatus overridden={connectionId.length > 0} onReset={() => update("")} />
       <NeedsModelChip kind="image" own={connectionId || agentModelNeed("illustrator", agentSettings)?.own} />
     </div>
+  );
+}
+
+/** What the chosen image Model does with this chat's reference pictures and card text (custom-mods). */
+export function IllustratorReferenceOutcome({
+  connectionId,
+  agentSettings,
+  target,
+  cardText,
+}: {
+  connectionId: string;
+  agentSettings: unknown;
+  target: ReferencePictureTarget;
+  /** Attach Card Appearance is on for images. */
+  cardText: boolean;
+}) {
+  const { t: localizeUi } = useUiTranslation();
+  const { data } = useConnections();
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const id = connectionId || agentModelNeed("illustrator", agentSettings)?.own;
+  const connection = rows.find((row) =>
+    id ? row.id === id : row.provider === "image_generation" && String(row.defaultForAgents) === "true",
+  );
+  // An older server sends no answer, so nothing is claimed.
+  if (!connection || typeof connection.takesReferencePictures !== "boolean") return null;
+  const takes = connection.takesReferencePictures;
+  const slots = typeof connection.likenessPictureSlots === "number" ? connection.likenessPictureSlots : 0;
+  const { toImageModel } = routeReferencePictures(target, takes);
+  const outcome =
+    toImageModel && takes
+      ? slots > 0
+        ? cardText
+          ? "drawsFromPicturesTextFillsIn"
+          : "drawsFromPictures"
+        : "getsPictures"
+      : target === "image"
+        ? "takesNone"
+        : target === "writer"
+          ? null
+          : "writerDescribes";
+  if (!outcome) return null;
+  return (
+    <p role="status" className="px-1 text-[0.625rem] leading-snug text-[var(--muted-foreground)]">
+      {localizeUi(`ui.chat.chatsettingsdrawer.referenceOutcome.${outcome}`, {
+        name: String(connection.name ?? ""),
+        count: slots,
+      })}
+    </p>
   );
 }
 

@@ -622,6 +622,8 @@ export function buildIllustratorAppearanceAppendix(args: {
   prompt: string;
   /** The writer got the card appearance reference (`agentAttachesCardAppearance`). */
   writerHadAppearance: boolean;
+  /** custom-mods: names whose reference picture carries their looks (`namesShownByPicture`). */
+  shownByPicture?: readonly string[];
 }): string {
   if (args.characterPrompts.length > 0) {
     return buildUncaptionedCharacterAppearanceBlock(args.sources, args.pictured ?? [], args.characterPrompts);
@@ -633,6 +635,7 @@ export function buildIllustratorAppearanceAppendix(args: {
   const promptTagSet = args.writerHadAppearance && !args.wroteCaptions ? new Set(promptTags(args.prompt)) : null;
   const lines: string[] = [];
   for (const { name, appearance } of args.resolution.appearanceSources) {
+    if (args.shownByPicture?.includes(name)) continue;
     // An ensemble card ("[Alice] … | [Carol] …") gives only the members the writer pictured, as the caption path
     // does, even when the card itself was matched only in the reply. Naming the card itself keeps the whole block.
     const members =

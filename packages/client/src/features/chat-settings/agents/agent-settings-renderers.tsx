@@ -31,6 +31,7 @@ import { AgentPromptTemplateSelect } from "./AgentPromptTemplateSelect";
 import { HapticSettings } from "./HapticSettings";
 import {
   IllustratorImageConnectionSelect,
+  IllustratorReferenceOutcome,
   IllustratorImageStyleSelect,
   IllustratorImagesPerGeneration,
   IllustratorPromptConnectionSelect,
@@ -148,6 +149,8 @@ export function createAgentSettingsRenderers(agents: ChatAgents, drawer: AgentSe
     illustratorChatVideoRunInterval,
     illustratorConfig,
     illustratorImageConnectionId,
+    illustratorIncludeCharacterAppearance,
+    illustratorReferencePictureTarget,
     illustratorImagesPerGeneration,
     illustratorPromptConnectionId,
     illustratorRunInterval,
@@ -250,6 +253,14 @@ export function createAgentSettingsRenderers(agents: ChatAgents, drawer: AgentSe
       chat={chat}
       connectionId={illustratorImageConnectionId}
       agentSettings={illustratorConfig?.settings}
+    />
+  );
+  const renderIllustratorReferenceOutcome = () => (
+    <IllustratorReferenceOutcome
+      connectionId={illustratorImageConnectionId}
+      agentSettings={illustratorConfig?.settings}
+      target={illustratorReferencePictureTarget}
+      cardText={illustratorIncludeCharacterAppearance}
     />
   );
   const renderIllustratorImageStyleSelect = (options: { emptyOptionLabel?: string; description?: string } = {}) => (
@@ -791,6 +802,7 @@ export function createAgentSettingsRenderers(agents: ChatAgents, drawer: AgentSe
     renderReviewAgentOutputsToggle,
     renderIllustratorPromptConnectionSelect,
     renderIllustratorImageConnectionSelect,
+    renderIllustratorReferenceOutcome,
     renderIllustratorImageStyleSelect,
     renderIllustratorImagesPerGeneration,
     renderIllustratorRunInterval,

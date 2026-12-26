@@ -43,6 +43,7 @@ import {
   ensureIllustratorNpcPortraits,
   isIllustratorNpcCastId,
 } from "../../image/illustrator-npc-cast.js";
+import { namesShownByPicture } from "../../image/pictured-cast.js";
 import {
   resolveSpatialLocationReferenceImage,
   SPATIAL_LOCATION_REFERENCE_PROMPT_LINE,
@@ -1129,6 +1130,16 @@ export async function applyRetryResultEffects(args: {
               (usesChatIllustratorSettings && typeof chatMeta.illustratorIncludeCharacterAppearance === "boolean"
                 ? chatMeta.illustratorIncludeCharacterAppearance
                 : imagePromptAgent?.resolved.settings?.includeCharacterAppearance === true);
+            // custom-mods: a sent picture replaces that character's card prose.
+            const shownByPicture = useAvatarRefs
+              ? namesShownByPicture({
+                  connection: imgConnFull,
+                  fallback: imageFallback,
+                  pictures: referenceResolution.referencePictures,
+                  locationTakesSlot: !!spatialLocationReferenceImage,
+                  context: agentContext,
+                })
+              : [];
             // custom-mods: layout boxes already carry each character's looks.
             const castText: string[] = [];
             if (includeCharacterAppearance && !comfyLayoutActive) {
@@ -1164,6 +1175,7 @@ export async function applyRetryResultEffects(args: {
                 characterPrompts: illustratorCharacterPrompts,
                 wroteCaptions: Array.isArray(illData.characterPrompts) && illData.characterPrompts.length > 0,
                 resolution: referenceResolution,
+                shownByPicture,
                 prompt: fullPrompt,
                 // Same rule as `agentAttachesCardAppearance`: who was handed the card appearance reference.
                 writerHadAppearance:

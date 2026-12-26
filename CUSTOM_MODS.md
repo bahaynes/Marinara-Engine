@@ -122,6 +122,7 @@ All of this runs on the stock **Illustrator**. The separate Illustrator 2 packag
 **Agent settings (on the Illustrator's agent config; inert unless set)**
 
 - `presentCharactersOnly` (or chat metadata `illustratorPresentCharactersOnly`): trims character cards to the tracker's `presentCharacters` (plus anyone named in the reply) and drops absent names from references using this turn's tracker snapshot. A card whose ensemble Appearance names a present member stays. The agent gets its own batch so the trim never reaches other agents.
+- **Pictures before prose** (`pictured-cast.ts`, no setting): a character whose reference picture surely reaches the image model gets no card Appearance in the prompt, only their image-only look if the card has one. Text stays for people without a picture, past the workflow's slots, on ensemble cards, and on NovelAI, NanoGPT, SpicyAPI and start-picture services. Chat Settings says under "Reference pictures go to" what the picked image model will do.
 - `referenceOrder: "requested"`: references follow the writer's `characters` order, and only the image prompt (not the whole reply) is scanned for extra names.
 
 Keep a chat's image **style profile** short (5-8 tags) and the image connection's `imagePromptInstructions` consistent with the template (e.g. "One frozen moment, 30-70 words, at most two people, placed left/right."); instructions like "fully describing the desired outcome" push the writer back to long, crowded prompts.
