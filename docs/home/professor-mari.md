@@ -115,7 +115,7 @@ You can type the same actions with `/`. See [Commands with /](#commands-with-).
 
 ### Attach files
 
-Choose **Attach files or photos**, or type `/attach`. She accepts images, PDF files and text files such as `.txt`, `.md`, `.json`, `.csv` and `.log`, up to 20 MB each. You can also paste a screenshot or file into the message box. To have her read an image, the selected model must support image input.
+Choose **Attach files or photos**, or type `/attach`. She accepts images, PDF files and text files such as `.txt`, `.md`, `.json`, `.csv` and `.log`, up to 20 MB each. A `.zip` opens a list of the files in it: tick the ones to attach. Files above 200 KB start unticked, and you can change that limit in the list. You can also paste a screenshot or file into the message box. To have her read an image, the selected model must support image input.
 
 ### Link items with @
 

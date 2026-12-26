@@ -98,6 +98,9 @@ import {
 } from "../../lib/professor-mari-workspace-navigation";
 import { useMariApprovals } from "../../hooks/use-mari-approvals";
 import { useLocalizedUiText } from "../../localization/use-localized-ui-text";
+import { formatZipReadError, isZipFile, type ZipFileEntry } from "../../lib/read-zip-text";
+import { MariZipPicker } from "./mari/MariZipPicker";
+import { listMariZipFiles } from "./mari/mari-zip";
 import { enqueueMariPermissionsModeWrite } from "../../lib/mari-permissions-write-chain";
 import {
   DEFAULT_MARI_PERMISSIONS_MODE,
@@ -463,6 +466,7 @@ export function HomeProfessorMariChat({
   const lorebookFallbackName = t("omnibar.categories.lorebook", "Lorebook");
   const focusedLorebook = resolveContextLorebook(handoffContext, lorebookPreviewById, lorebookFallbackName);
   const [isReadingAttachments, startAttachmentRead] = useMariComposerFileReads();
+  const [zipReview, setZipReview] = useState<Awaited<ReturnType<typeof listMariZipFiles>> | null>(null);
   const [selectedConnectionId, setSelectedConnectionId] = useState<string | null>(null);
   const { data: featureModels, isLoading: featureModelsLoading } = useFeatureModels();
   const [workspaceStatus, setWorkspaceStatus] = useState<MariWorkspaceStatus | null>(null);
@@ -2472,7 +2476,22 @@ export function HomeProfessorMariChat({
   });
   const handleAttachmentUpload = useCallback(
     async (files: FileList | readonly File[] | null) => {
-      const acceptedFiles = Array.from(files ?? []).filter((file) => {
+      const all = Array.from(files ?? []);
+      const zips = all.filter(isZipFile);
+      if (zips.length > 0) {
+        const finishListing = startAttachmentRead();
+        try {
+          const listed = await listMariZipFiles(zips);
+          if (listed.entries.length > 0) setZipReview(listed);
+          else toast.error(localizeUi("mari.zip.nothingReadable"));
+        } catch (error) {
+          toast.error(formatZipReadError(error, localizeUi));
+        } finally {
+          finishListing();
+        }
+      }
+      const acceptedFiles = all.filter((file) => {
+        if (zips.includes(file)) return false;
         if (file.size > PROFESSOR_MARI_ATTACHMENT_MAX_BYTES) {
           toast.error(localizeUi("ui.chat.homeprofessormarichat.value1IsTooLargeMax20Mb", { value1: file.name }));
           return false;
@@ -2530,6 +2549,19 @@ export function HomeProfessorMariChat({
     },
     [localizeUi, setAttachments, startAttachmentRead],
   );
+  const attachZipEntries = async (entries: ZipFileEntry[]) => {
+    try {
+      const files: File[] = [];
+      for (const entry of entries) {
+        const file = await entry.read();
+        files.push(file.name === entry.path ? file : new File([file], entry.path, { type: file.type }));
+      }
+      setZipReview(null);
+      await handleAttachmentUpload(files);
+    } catch (error) {
+      toast.error(formatZipReadError(error, localizeUi));
+    }
+  };
   const openAttachmentPicker = () =>
     pickFiles({
       accept: PROFESSOR_MARI_ATTACHMENT_ACCEPT,
@@ -4522,6 +4554,14 @@ export function HomeProfessorMariChat({
           </ProfessorMariMobilePortal>
         )}
       </AnimatePresence>
+      {zipReview && (
+        <MariZipPicker
+          entries={zipReview.entries}
+          skipped={zipReview.skipped}
+          onClose={() => setZipReview(null)}
+          onAttach={attachZipEntries}
+        />
+      )}
     </>
   );
 }

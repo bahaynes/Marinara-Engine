@@ -115,7 +115,7 @@ export type ProfessorMariAttachment = {
   resized?: boolean;
 };
 export const PROFESSOR_MARI_ATTACHMENT_ACCEPT =
-  "image/*,application/pdf,.pdf,.txt,.md,.markdown,.json,.jsonl,.csv,.log,.xml,.yaml,.yml";
+  "image/*,application/pdf,.pdf,.txt,.md,.markdown,.json,.jsonl,.csv,.log,.xml,.yaml,.yml,.zip";
 export const PROFESSOR_MARI_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 const PROFESSOR_MARI_TEXT_ATTACHMENT_EXTENSIONS = new Set([
   "csv",

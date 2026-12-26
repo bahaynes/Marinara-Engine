@@ -186,6 +186,34 @@ export async function readFilesFromZip(
   return unpacked;
 }
 
+export type ZipFileEntry = {
+  path: string;
+  size: number;
+  /** Set for pictures only; other kinds are told by their extension. */
+  type: string;
+  read: () => Promise<File>;
+};
+
+/** Lists a zip's files without unpacking them; `read` unpacks one (custom-mods: Professor Mari's zip picker). */
+export async function listZipFiles(file: File): Promise<ZipFileEntry[]> {
+  const { bytes, entries } = await readZipCentralDirectory(file);
+  return entries.flatMap((entry) => {
+    const path = entry.filename.replace(/^\/+/, "");
+    if (!path || path.endsWith("/") || path.startsWith("__MACOSX/") || path.endsWith(".DS_Store")) return [];
+    const picture = /\.(png|jpe?g|webp|gif)$/iu.exec(path)?.[1]?.toLowerCase();
+    const type = picture ? `image/${picture === "jpg" ? "jpeg" : picture}` : "";
+    return {
+      path,
+      size: entry.uncompressedSize,
+      type,
+      read: async () => {
+        const decoded = await decodeZipEntry(bytes, entry, MAX_BINARY_ENTRY_BYTES);
+        return new File([new Uint8Array(decoded)], path, { type, lastModified: file.lastModified });
+      },
+    };
+  });
+}
+
 async function readZipCentralDirectory(file: File) {
   if (file.size > MAX_ZIP_BYTES) throw new ZipReadError("tooLarge", "Zip file is too large.");
   const bytes = new Uint8Array(await file.arrayBuffer());
