@@ -681,6 +681,7 @@ import {
 } from "../conversation/character-commands.js";
 import {
   buildIllustratorPromptSources,
+  profileStyleTextStillNeeded,
   suppressesReferencePromptLine,
   mergeIllustratorNegativePrompt,
   illustratorPromptTemplateOwnsComposition,
@@ -17452,6 +17453,7 @@ export function createGenerationRunner(
                           generatedStyle: writerSources.generatedStyle,
                           omitProfileStyleText:
                             writerStyleApplies &&
+                            !profileStyleTextStillNeeded(writerStyle, promptMode) &&
                             typeof agentContext.memory._illustratorImageStyleInstruction === "string",
                           omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
                             imagePromptAgent?.promptTemplate ?? "",
@@ -17492,6 +17494,7 @@ export function createGenerationRunner(
                             generatedStyle: writerSources.generatedStyle,
                             omitProfileStyleText:
                               writerStyleApplies &&
+                              !profileStyleTextStillNeeded(writerStyle, promptMode) &&
                               typeof agentContext.memory._illustratorImageStyleInstruction === "string",
                             omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
                               imagePromptAgent?.promptTemplate ?? "",

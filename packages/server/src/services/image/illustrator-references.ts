@@ -247,6 +247,16 @@ export function buildIllustratorPromptSources(args: {
 }
 
 /**
+ * custom-mods: whether the profile's Style text must still be added. The writer is asked to put it in its own
+ * words, but one that pastes it has it removed (#7357), and one whose template leaves "style" empty never wrote
+ * it, so the picture lost its style. Only a prose profile's text reads as image text; tag profiles hold
+ * instructions there.
+ */
+export function profileStyleTextStillNeeded(writerStyle: string, promptMode: ImagePromptMode): boolean {
+  return promptMode === "natural" && !writerStyle.trim();
+}
+
+/**
  * Dedicated comic/manga prompt templates own their framing and must not inherit
  * the generic Illustration composition. Ordinary Illustration templates should
  * still receive the selected profile's per-image tags. Off always keeps those tags.

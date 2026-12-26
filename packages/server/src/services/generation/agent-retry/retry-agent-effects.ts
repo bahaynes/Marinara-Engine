@@ -114,6 +114,7 @@ import { isDebugAgentsEnabled } from "../../../config/runtime-config.js";
 import { sendSseEvent } from "../../../routes/generate/sse.js";
 import {
   buildIllustratorPromptSources,
+  profileStyleTextStillNeeded,
   suppressesReferencePromptLine,
   mergeIllustratorNegativePrompt,
   illustratorPromptTemplateOwnsComposition,
@@ -1254,6 +1255,7 @@ export async function applyRetryResultEffects(args: {
                 generatedStyle: writerSources.generatedStyle,
                 omitProfileStyleText:
                   writerStyleApplies &&
+                  !profileStyleTextStillNeeded(writerStyle, promptMode) &&
                   (illData._styleProfileInstructionApplied === true ||
                     typeof agentContext.memory._illustratorImageStyleInstruction === "string"),
                 omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
@@ -1300,6 +1302,7 @@ export async function applyRetryResultEffects(args: {
                   generatedStyle: writerSources.generatedStyle,
                   omitProfileStyleText:
                     writerStyleApplies &&
+                    !profileStyleTextStillNeeded(writerStyle, promptMode) &&
                     (illData._styleProfileInstructionApplied === true ||
                       typeof agentContext.memory._illustratorImageStyleInstruction === "string"),
                   omitProfileSubjectTags: illustratorPromptTemplateOwnsComposition(
