@@ -96,6 +96,8 @@ const PI_API = "marinara-chat";
 const PARALLEL_TOOLS = new Set([
   "docs_search",
   "docs_read",
+  "web_search",
+  "web_fetch",
   "read",
   "grep",
   "find",

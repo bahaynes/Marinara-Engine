@@ -341,6 +341,8 @@ export interface MariChangeListItem {
 export type MariWorkspaceToolName =
   | "docs_search"
   | "docs_read"
+  | "web_search"
+  | "web_fetch"
   | "read"
   | "grep"
   | "find"
