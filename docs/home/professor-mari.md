@@ -51,7 +51,7 @@ She reads an item before she edits it, and she asks when your request is vague.
 - Edit one section of a preset in place, instead of replacing the whole preset.
 - Compare the downloadable agents and tell you which fit your goal. In Workspace mode, she can read an agent's overview and request its topic guides when available. Ask about a specific task, such as setting up an avatar. She sends you to **Agents → Agent Organizer** to install agents. See [Downloadable Agents Reference](../agents/built-in-agents.md).
 - Make or assign images such as avatars, sprites and backgrounds. You need an image generation account first. She does not create one. Click an image she made to open it full size, read the prompt behind it, download it, or edit the prompt and regenerate it. The new image replaces the old one in her reply.
-- Look up public Fandom wiki pages when you research a character or world.
+- Look up public Fandom and Wikipedia pages, search the web, and read a web page when you research a character or world.
 
 ### Start with a chip
 

@@ -938,7 +938,7 @@ function parseDuckDuckGoLiteResults(html: string, limit: number) {
   return results;
 }
 
-async function webSearch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function webSearch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const rawQuery = typeof args.query === "string" ? args.query.trim() : "";
   if (!rawQuery) return { error: "web_search requires a non-empty query", results: [] };
   const query = rawQuery.slice(0, WEB_SEARCH_MAX_QUERY_LENGTH);
@@ -1012,7 +1012,7 @@ function clipWebPageText(value: string, maxChars: number): { text: string; trunc
   return { text: value.slice(0, end).trimEnd(), truncated: true };
 }
 
-async function webFetch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function webFetch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const rawUrl = typeof args.url === "string" ? args.url.trim() : "";
   if (!rawUrl) return { error: "web_fetch requires a non-empty url" };
   let url: URL;

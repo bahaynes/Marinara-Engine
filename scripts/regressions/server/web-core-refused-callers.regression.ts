@@ -388,7 +388,15 @@ try {
       name: "Professor Mari is offered only the tools a phone has, and her rules send her to no others",
       run: () => {
         const names = phone.workspace.workspaceToolDefinitions().map((tool: Any) => tool.name);
-        assert.deepEqual(names, ["docs_search", "docs_read", "bash", "app_data", "package_service"]);
+        assert.deepEqual(names, [
+          "docs_search",
+          "docs_read",
+          "web_search",
+          "web_fetch",
+          "bash",
+          "app_data",
+          "package_service",
+        ]);
         assert.ok(phone.workspace.workspaceCommandProtocolPrompt().includes(`"name": "${names.join("|")}"`));
         // Her tools are the installed desktop app's, the shell that runs a mari command sent alone among them.
         const installed = inInstalledApp(() => ({

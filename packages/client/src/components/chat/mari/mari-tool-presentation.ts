@@ -1007,6 +1007,8 @@ export function inferToolPresentation(tool: WorkspaceToolCall): ToolPresentation
   // Her help docs are not "files" to the user.
   if (name === "docs search") return { eyebrow: "Help", title: "Searching help for", detail, tone: "search" };
   if (name === "docs read") return { eyebrow: "Help", title: "Reading help page", detail, tone: "file" };
+  if (name === "web search") return { eyebrow: "Web", title: "Searching the web for", detail, tone: "search" };
+  if (name === "web fetch") return { eyebrow: "Web", title: "Reading web page", detail, tone: "file" };
   if (/grep|find|search/i.test(name)) {
     return { eyebrow: "Search", title: name === "grep" ? "Searching text" : "Finding files", detail, tone: "search" };
   }

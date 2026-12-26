@@ -213,7 +213,7 @@ try {
   writeFileSync(join(dataDir, ".encryption-key"), `${KEY}\n`);
   const shimDir = join(dataDir, ".mari-workspace", "bin");
   const EVERY_TOOL =
-    "docs_search docs_read read grep find ls edit write copy move remove bash dependency app_data package_service".split(
+    "docs_search docs_read web_search web_fetch read grep find ls edit write copy move remove bash dependency app_data package_service".split(
       " ",
     );
   // Lines about `mari` commands that a checkout and the installed app share.

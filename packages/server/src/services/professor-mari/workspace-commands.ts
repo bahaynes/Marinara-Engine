@@ -34,6 +34,7 @@ import {
 } from "./documentation-tools.js";
 import { type MariPermissionsMode } from "@marinara-engine/shared";
 import type { MariWorkspaceActionResult, MariDependencyTarget, MariWorkspaceTraceItem } from "@marinara-engine/shared";
+import { webFetch, webSearch } from "../tools/tool-executor.js";
 import { runCacheCompare } from "../mari-db/cache-compare.js";
 import { getMariDbService, normalizeAppDataActionName, probeAppDataCall } from "../mari-db/mari-db.service.js";
 import { collectArgumentNotes } from "../mari-db/tool-error.js";
@@ -521,6 +522,13 @@ export class WorkspaceCommands {
           output: formatDocumentationRead(result),
           guide: guide ?? { path: result.path, heading: result.heading, text: result.content },
         };
+      }
+      case "web_search":
+      case "web_fetch": {
+        const run = command.name === "web_search" ? webSearch : webFetch;
+        const result = await run(command.arguments);
+        if (typeof result.error === "string") throw new Error(result.error);
+        return JSON.stringify(result, null, 2);
       }
       case "read":
         return this.commandRead(command.arguments);
