@@ -133,6 +133,12 @@ assert.equal(
   ),
   "image 2, image 3, Ann and image 2 wait by the location with Bea.",
 );
+// The writer's longer name for a slot owner binds whole, unless two slots could own it.
+assert.equal(
+  bindReferenceTokens("Rina Tachibana waves at Rina's cat.", ["Miu Iruma", "Rina"], true, ["Rina Tachibana"]),
+  "image 2 waves at image 2's cat.",
+);
+assert.equal(bindReferenceTokens("Ann Lee waves.", ["Ann", "Lee"], true, ["Ann Lee"]), "image 1 image 2 waves.");
 assert.equal(
   bindReferenceTokens("Sir Dex greets the lady.", ["Sir Dex", "Lady Eve"], true),
   "image 1 greets the lady.",

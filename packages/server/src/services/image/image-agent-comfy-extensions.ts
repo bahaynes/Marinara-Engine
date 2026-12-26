@@ -236,9 +236,15 @@ const NAME_WORD_STOPWORDS = new Set(["the", "of", "and", "von", "van", "de", "la
  * Rewrite [[Name]] tokens to "image N" using the final slot owners; unslotted names stay plain names.
  * With bindPlainNames, plain mentions of a slotted name ("Marianne's neck", "Hera" for "Hera-Zaire") are
  * rewritten too: the prompt writer does not always keep to tokens, and the image model only knows people
- * as "image N". A name word shared by two slot owners stays as written.
+ * as "image N". A name word shared by two slot owners stays as written. `castNames` are the writer's own
+ * names for the cast: one longer than its slot's ("Rina Tachibana" for the portrait "Rina") binds whole.
  */
-export function bindReferenceTokens(prompt: string, slotNames: string[], bindPlainNames = false): string {
+export function bindReferenceTokens(
+  prompt: string,
+  slotNames: string[],
+  bindPlainNames = false,
+  castNames: readonly string[] = [],
+): string {
   const tokenBound = prompt.replace(/\[\[([^\]\n]{1,80})\]\]/g, (_token, rawName: string) => {
     const name = rawName.trim();
     const slot = slotNames.findIndex((slotName) => slotName && namesMatch(slotName, name));
@@ -255,6 +261,13 @@ export function bindReferenceTokens(prompt: string, slotNames: string[], bindPla
       owners.set(alias, owners.has(alias) && owners.get(alias) !== slot ? null : slot);
     }
   });
+  for (const castName of castNames.map((name) => name.trim())) {
+    if (!castName || slotNames.some((slotName) => normalizeName(slotName) === normalizeName(castName))) continue;
+    const matches = slotNames.flatMap((slotName, slot) =>
+      slotName && slotName !== "location" && namesMatch(slotName, castName) ? [slot] : [],
+    );
+    if (matches.length === 1 && !owners.has(castName)) owners.set(castName, matches[0]!);
+  }
   const aliases = [...owners.keys()].filter((alias) => owners.get(alias) !== null).sort((a, b) => b.length - a.length);
   if (aliases.length === 0) return tokenBound;
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${aliases.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}])`, "gu");
@@ -270,13 +283,14 @@ export function bindIllustratorReferenceTokens(
     referenceNames: string[];
     source: string;
     bindPlainNames?: boolean;
+    castNames?: readonly string[];
   },
 ): string {
   const slots = buildReferenceSlots({ ...args, maxSlots: maxReferenceSlotsForSource(args.source) });
   if (slots.dropped.length > 0) {
     logger.warn("[illustrator] Reference slots full; not sent: %s", slots.dropped.join(", "));
   }
-  return bindReferenceTokens(prompt, slots.names, args.bindPlainNames);
+  return bindReferenceTokens(prompt, slots.names, args.bindPlainNames, args.castNames);
 }
 
 export function readAgentComfyVariables(value: unknown): Record<string, unknown> | undefined {

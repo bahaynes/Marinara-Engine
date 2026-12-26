@@ -17439,6 +17439,7 @@ export function createGenerationRunner(
                           referenceNames: useAvatarRefs ? referenceResolution.referenceNames : [],
                           source: imgSource,
                           bindPlainNames: requestOrderedReferences,
+                          castNames: requestedReferenceNames,
                         });
                       }
 

@@ -1241,6 +1241,7 @@ export async function applyRetryResultEffects(args: {
                 referenceNames: useAvatarRefs ? referenceResolution.referenceNames : [],
                 source: imgSource,
                 bindPlainNames: requestOrderedReferences,
+                castNames: requestedReferenceNames,
               });
             }
 
