@@ -33,15 +33,15 @@ import collections, concurrent.futures, datetime, difflib, fcntl, json, os, re, 
 # The units set none of these; export one to override it for a run.
 for _key, _value in {
     "COREPACK_ENABLE_DOWNLOAD_PROMPT": "0",
-    "MARINARA_REBASE_MODEL": "llama-backend/inkling-2-mini",
+    "MARINARA_REBASE_MODEL": "llama-backend/local-model",
     # The default of one worker per core runs native-export-memory out of heap next to the local model.
     "MARINARA_REGRESSION_CONCURRENCY": "8",
     "OPENCODE_CONFIG_CONTENT": json.dumps({
         "provider": {"llama-backend": {"npm": "@ai-sdk/openai-compatible", "name": "Local LLM",
                                        "options": {"baseURL": "https://llm-proxy.bahaynes.com/v1",
                                                    "apiKey": "{env:LLAMA_API_KEY}"},
-                                       "models": {"inkling-2-mini": {"name": "Inkling 2 Mini", "tool_call": True,
-                                                                     "limit": {"context": 131072, "output": 16384}}}}},
+                                       "models": {"local-model": {"name": "Managed local model", "tool_call": True,
+                                                                     "limit": {"context": 65536, "output": 16384}}}}},
         "permission": {"external_directory": "deny", "websearch": "deny", "codesearch": "deny", "execute": "deny"}}),
 }.items():
     os.environ.setdefault(_key, _value)
@@ -168,7 +168,7 @@ def check_local_backend():
         except (ValueError, KeyError):
             problem = f"marinara-ops could not check the local LLM backend: {(r.stderr or r.stdout).strip()[-200:]}"
         return not problem, problem
-    backend_names = ("inkling-backend", "llama-backend", "strata-backend")
+    backend_names = ("styletune12-backend", "mileone-backend", "llama-backend", "strata-backend")
     running = []
     for name in backend_names:
         r = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", name],

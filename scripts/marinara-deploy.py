@@ -6,7 +6,7 @@
   marinara-deploy.py deploy [REF] [--tree DIR] [--wait-minutes N | --until HH:MM] [--retry-seconds N]
                             [--allow-untested] [--wife] [--no-wife] [--wife-only] [--backup-to DIR]
       Builds marinara-engine:nightly from a clean worktree of REF (default custom-mods), waits until both
-      instances and the local model backend (llama-backend or strata-backend) are idle, keeps the running image as :nightly-prev, recreates marinara, and
+      instances and the local model backend are idle, keeps the running image as :nightly-prev, recreates marinara, and
       rolls back if /api/health doesn't report REF. --tree builds an existing clean checkout instead.
       When tree package.json has a higher version (patch, minor, or major) than marinara-wife runs,
       also auto-deploys marinara-wife using the same validated candidate image (unless --no-wife).
@@ -92,7 +92,7 @@ def busy_reason():
 
 
 def backend_busy_reason():
-    """The local model is served by llama-backend or strata-backend, whichever is up; neither up means nothing to cut off."""
+    """Check the active Strata or llama.cpp server before deployment."""
     ok, state = docker("inspect", "-f", "{{.State.Running}}", "strata-backend", timeout=30)
     if ok and state == "true":
         ok, text = docker("exec", "strata-backend", "strata", "status", "--json", timeout=30)
@@ -101,15 +101,16 @@ def backend_busy_reason():
             return "strata-backend: a request is running" if work["active"] or work["queued"] or work["occupied_slots"] else ""
         except Exception:
             return "strata-backend: status unreadable"
-    ok, state = docker("inspect", "-f", "{{.State.Running}}", "llama-backend", timeout=30)
-    if not (ok and state == "true"):
-        return ""
-    ok, text = docker("exec", "llama-backend", "sh", "-c", SLOTS_SH, timeout=30)
-    try:
-        if any(slot.get("is_processing") for slot in json.loads(text)):
-            return "llama-backend: a slot is processing"
-    except Exception:
-        return "llama-backend: slots unreadable"
+    for name in ("styletune12-backend", "mileone-backend", "llama-backend"):
+        ok, state = docker("inspect", "-f", "{{.State.Running}}", name, timeout=30)
+        if not (ok and state == "true"):
+            continue
+        ok, text = docker("exec", name, "sh", "-c", SLOTS_SH, timeout=30)
+        try:
+            if any(slot.get("is_processing") for slot in json.loads(text)):
+                return f"{name}: a slot is processing"
+        except Exception:
+            return f"{name}: slots unreadable"
     return ""
 
 
