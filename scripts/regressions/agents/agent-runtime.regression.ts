@@ -875,13 +875,29 @@ assert.equal(
   "non-sidecar agents must not gain a response format",
 );
 
-// Text-result agents must stay unconstrained even on the sidecar.
+const localModelFormatProvider = new RecordingProvider('{"weather":"rain"}');
+await executeAgent(makeAgent("world-state", "game_state_update"), context, localModelFormatProvider, "local-model");
+assert.deepEqual(
+  localModelFormatProvider.options[0]?.responseFormat,
+  { type: "json_object" },
+  "local-model JSON agents must request grammar-constrained output",
+);
+
+// Text-result agents must stay unconstrained even on the sidecar or local-model.
 const sidecarTextProvider = new RecordingProvider("plain prose");
 await executeAgent(makeAgent("custom", "context_injection"), context, sidecarTextProvider, "local-sidecar");
 assert.equal(
   sidecarTextProvider.options[0]?.responseFormat,
   undefined,
   "text agents on the sidecar must not be JSON-constrained",
+);
+
+const localModelTextProvider = new RecordingProvider("plain prose");
+await executeAgent(makeAgent("custom", "context_injection"), context, localModelTextProvider, "local-model");
+assert.equal(
+  localModelTextProvider.options[0]?.responseFormat,
+  undefined,
+  "text agents on local-model must not be JSON-constrained",
 );
 
 // #5539: the sidecar can be the agents default without owning a connection

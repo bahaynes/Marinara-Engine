@@ -4384,7 +4384,9 @@ type JsonResponseFormatOverride = { responseFormat?: { type: "json_object" } };
  * sampling, which suits machine-readable output.
  */
 function localSidecarJsonResponseFormat(model: string): JsonResponseFormatOverride {
-  if (model !== LOCAL_SIDECAR_MODEL) return {};
+  // Also apply to the custom proxy's local-model alias so thinking models
+  // cannot spill prose outside JSON when a reasoning budget closes (#5537).
+  if (model !== LOCAL_SIDECAR_MODEL && model !== "local-model") return {};
   return { responseFormat: { type: "json_object" } };
 }
 
