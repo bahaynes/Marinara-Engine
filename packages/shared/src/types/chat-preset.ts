@@ -327,6 +327,7 @@ export const CHAT_PROFILE_FOLLOWER_SYNC_KEYS: readonly string[] = [
   "illustratorUseAvatarReferences", // Illustrator: send avatars as references
   "illustratorReferencePictureTarget", // Illustrator: avatar references go to the image model, the writer, or both
   "illustratorPresentCharactersOnly", // Illustrator: only characters in the scene
+  "illustratorSceneSheet", // Illustrator: fill in a scene sheet instead of writing the prompt
   "illustratorVideoIncludeCharacterAppearance", // Illustrator: add card appearance to video prompts
   "illustratorVideoUseAvatarReferences", // Illustrator: a Prompt only clip starts from the avatar
   "illustratorAutoBackgroundsEnabled", // Illustrator: make a background when the scene moves

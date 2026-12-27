@@ -13839,6 +13839,8 @@
   "ui.chat.chatsettingsdrawer.illustratorMakesDescription": "Choose what Illustrator makes: pictures only, pictures that can become short clips when motion helps, or a short clip instead of each picture.",
   "ui.chat.chatsettingsdrawer.illustratorPresentCharactersOnly": "Only Present Characters",
   "ui.chat.chatsettingsdrawer.illustratorPresentCharactersOnlyHelp": "Draw only characters listed as present in the scene. Your persona can still appear. Applies once the scene has a list of present characters.",
+  "ui.chat.chatsettingsdrawer.illustratorSceneSheet": "Scene Sheet",
+  "ui.chat.chatsettingsdrawer.illustratorSceneSheetHelp": "Illustrator notes who is there, their pose, gaze, expression and clothes, and the image prompt is built from those notes. Best with an image model that edits reference pictures. Comic and manga prompt modes ignore it.",
   "ui.chat.chatsettingsdrawer.illustratorSettings": "Illustrator settings",
   "ui.chat.chatsettingsdrawer.illustratorVideoMode.clips_only": "Clips only",
   "ui.chat.chatsettingsdrawer.illustratorVideoMode.pictures": "Pictures",

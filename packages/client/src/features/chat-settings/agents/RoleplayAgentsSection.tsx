@@ -863,6 +863,16 @@ export function RoleplayAgentsSection({
                   overridden={metadata.illustratorPresentCharactersOnly === true}
                   onReset={() => updateMeta.mutate({ id: chat.id, illustratorPresentCharactersOnly: null })}
                 />
+                <AgentSettingsToggle
+                  label={localizeUi("ui.chat.chatsettingsdrawer.illustratorSceneSheet")}
+                  description={localizeUi("ui.chat.chatsettingsdrawer.illustratorSceneSheetHelp")}
+                  enabled={metadata.illustratorSceneSheet === true}
+                  onToggle={() =>
+                    updateMeta.mutate({ id: chat.id, illustratorSceneSheet: metadata.illustratorSceneSheet !== true })
+                  }
+                  overridden={metadata.illustratorSceneSheet === true}
+                  onReset={() => updateMeta.mutate({ id: chat.id, illustratorSceneSheet: null })}
+                />
                   <AgentChoiceSelect
                     label={localizeUi("ui.agents.agenteditor.referencePictureTarget")}
                     description={localizeUi(

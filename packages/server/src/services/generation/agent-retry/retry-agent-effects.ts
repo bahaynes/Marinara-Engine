@@ -44,6 +44,7 @@ import {
   isIllustratorNpcCastId,
 } from "../../image/illustrator-npc-cast.js";
 import { namesShownByPicture } from "../../image/pictured-cast.js";
+import { readFoldedSceneSheet, sceneSheetReferenceText } from "../../image/scene-sheet.js";
 import {
   resolveSpatialLocationReferenceImage,
   SPATIAL_LOCATION_REFERENCE_PROMPT_LINE,
@@ -914,7 +915,7 @@ export async function applyRetryResultEffects(args: {
               usesChatSettings: usesChatIllustratorSettings,
             });
             // custom-mods: the fork's name for "reference pictures are sent with this illustration".
-            const useAvatarRefs = includeReferences;
+            const useAvatarRefs = !subjectOnly && includeReferences;
             const spatialLocationReferenceImage = subjectOnly
               ? null
               : await resolveSpatialLocationReferenceImage({
@@ -936,7 +937,11 @@ export async function applyRetryResultEffects(args: {
                   }
                 : undefined;
             // custom-mods (Illustrator 2): opt-in present-character gating and request-ordered refs.
-            const requestOrderedReferences = imagePromptAgent?.resolved.settings?.referenceOrder === "requested";
+            const sceneSheet = resolveComfyLayoutCharacterPromptLimit(referenceConnection, chatMeta)
+              ? null
+              : readFoldedSceneSheet(illData);
+            const requestOrderedReferences =
+              !!sceneSheet || imagePromptAgent?.resolved.settings?.referenceOrder === "requested";
             let requestedReferenceNames =
               pickedCast ?? illCharacters.filter((name): name is string => typeof name === "string");
             if (imagePromptAgent?.resolved.settings?.presentCharactersOnly === true) {
@@ -1247,6 +1252,15 @@ export async function applyRetryResultEffects(args: {
               illustratorCharacterPrompts = layout.characterPrompts;
               referenceImages = layout.referenceImages;
             } else {
+              if (sceneSheet) {
+                const referenceText = sceneSheetReferenceText({
+                  sheet: sceneSheet,
+                  referenceNames: useAvatarRefs ? referenceResolution.referenceNames : [],
+                  castText,
+                  hasLocationPicture: references.locationKept,
+                });
+                if (referenceText) fullPrompt += `\n\n${referenceText}`;
+              }
               fullPrompt = bindIllustratorReferenceTokens(fullPrompt, {
                 locationImage: spatialLocationReferenceImage,
                 referenceImages: useAvatarRefs ? referenceResolution.referenceImages : [],

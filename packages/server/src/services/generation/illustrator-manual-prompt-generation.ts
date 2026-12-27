@@ -62,6 +62,14 @@ import {
 } from "../image/writer-reference-pictures.js";
 import { isRecord, trimmedStringOrEmpty } from "../../utils/large-json.js";
 import { selectIllustratorNamedCast } from "../image/illustrator-references.js";
+import {
+  foldSceneSheet,
+  MANUAL_SCENE_SHEET_PROMPT,
+  readFoldedSceneSheet,
+  sceneSheetActive,
+  type SceneSheet,
+  withSceneSheetContext,
+} from "../image/scene-sheet.js";
 
 const DEFAULT_MANUAL_ILLUSTRATION_MAX_TOKENS = 1_800;
 // Opens the system prompt, like the automatic agents' <role>, so the writer knows its job before the cards.
@@ -92,6 +100,8 @@ export type ManualIllustratorPromptPlan = {
   reason: string;
   /** Raw NovelAI character captions; validated against characters at dispatch time. */
   characterPrompts: unknown[];
+  /** custom-mods: the filled-in sheet the prompt was built from. */
+  sceneSheet?: SceneSheet;
   /** Generated videos: the planner asked for a clip of this picture (Pictures and clips). */
   generateVideo?: boolean;
   /** Generated videos: how the clip moves, written to the video connection's instructions. */
@@ -143,7 +153,7 @@ function normalizeAspectRatio(value: unknown): ManualIllustratorPromptPlan["aspe
 
 export function parseManualIllustratorPromptPlan(value: unknown): ManualIllustratorPromptPlan | null {
   // custom-mods: a layout writer returns setting/lighting/props instead of prompt.
-  const record = foldComfyLayoutSceneFields(showRoleplayMasksIn(parseRecord(value)));
+  const record = foldSceneSheet(foldComfyLayoutSceneFields(showRoleplayMasksIn(parseRecord(value))));
   const prompt = trimmedStringOrEmpty(record.prompt ?? record.imagePrompt ?? record.description);
   if (!prompt) return null;
   const characters = record.characters ?? record.visibleCharacters;
@@ -155,6 +165,7 @@ export function parseManualIllustratorPromptPlan(value: unknown): ManualIllustra
     aspectRatio: normalizeAspectRatio(record.aspectRatio ?? record.aspect_ratio),
     reason: trimmedStringOrEmpty(record.reason).slice(0, 500),
     characterPrompts: Array.isArray(record.characterPrompts) ? record.characterPrompts.slice(0, 32) : [],
+    ...(readFoldedSceneSheet(record) ? { sceneSheet: readFoldedSceneSheet(record)! } : {}),
     ...(record.generateVideo === true ? { generateVideo: true } : {}),
     ...(trimmedStringOrEmpty(record.videoPrompt)
       ? { videoPrompt: trimmedStringOrEmpty(record.videoPrompt).slice(0, 2_000) }
@@ -301,6 +312,7 @@ export function buildManualIllustratorPromptMessages(args: {
   // custom-mods: on a ComfyUI layout workflow the writer returns people-free scene fields, not prompt.
   const comfyLayout = isComfyLayoutCharacterPromptInstruction(args.characterPromptInstruction);
   const comfyLayoutLimit = readComfyLayoutCharacterLimit(args.characterPromptInstruction);
+  const sceneSheet = sceneSheetActive(args.context);
   const selectedTemplate = args.selectedPromptTemplate?.trim();
   const promptModeInstruction =
     comfyLayout && selectedTemplate
@@ -338,7 +350,9 @@ export function buildManualIllustratorPromptMessages(args: {
       : "No selected Illustrator prompt mode supplied; use one coherent scene illustration.",
     comfyLayout
       ? adaptManualIllustratorPromptForComfyLayout(MANUAL_ILLUSTRATION_SYSTEM_PROMPT, comfyLayoutLimit)
-      : MANUAL_ILLUSTRATION_SYSTEM_PROMPT,
+      : sceneSheet
+        ? MANUAL_SCENE_SHEET_PROMPT
+        : MANUAL_ILLUSTRATION_SYSTEM_PROMPT,
     ...buildIllustratorLookBlocks(args.context, args.styleInstruction, gameImageStylePrompt),
     gameImageStylePrompt ? buildGameImageInstructionsBlock(gameImageStylePrompt) : "",
     buildLoreBlock(args.context, contextSources),
@@ -378,12 +392,12 @@ export function buildManualIllustratorPromptMessages(args: {
       ...(replyText ? ["<assistant_response>", replyText, "</assistant_response>"] : []),
       ...(replyTrackerState ? [replyTrackerState] : []),
       "<manual_gallery_illustration_request>",
-      "Write the image-model prompt now for the current scene. The Illustration button has already selected the output type.",
+      `${sceneSheet ? "Fill in the scene sheet" : "Write the image-model prompt"} now for the current scene. The Illustration button has already selected the output type.`,
       ...(args.request ? [`Depict this explicit request: ${args.request}`] : []),
       "</manual_gallery_illustration_request>",
       ...(args.videoOffer ? [formatOptionalVideoOffer(args.videoOffer)] : []),
     ].join("\n"),
-    args.imagePromptInstructions,
+    sceneSheet ? undefined : args.imagePromptInstructions,
   );
   const last = messages.at(-1);
   if (last?.role === "user") {
@@ -532,8 +546,9 @@ export async function writeManualIllustratorPromptPlan(args: {
                   { role: "assistant", content: raw.slice(0, 7_000), contextKind: "history" },
                   {
                     role: "user",
-                    content:
-                      'Return the requested JSON object now. "prompt" must be a non-empty string. Do not include shouldGenerate or generateBackground.',
+                    content: sceneSheetActive(args.context)
+                      ? "Return the requested scene sheet JSON object now, with place and people filled in."
+                      : 'Return the requested JSON object now. "prompt" must be a non-empty string. Do not include shouldGenerate or generateBackground.',
                     contextKind: "prompt",
                   },
                 ],
@@ -561,7 +576,9 @@ export async function runManualIllustratorRequest(
   },
 ): Promise<AgentResult> {
   const startedAt = Date.now();
-  const { data, ...writerArgs } = args;
+  const { data, ...rest } = args;
+  // custom-mods: the Illustration button comes here without the agents' context step.
+  const writerArgs = { ...rest, context: withSceneSheetContext(args.context, args.illustratorAgent.settings) };
   const memory = args.context.memory;
   const generated = await writeManualIllustratorPromptPlan({
     ...writerArgs,

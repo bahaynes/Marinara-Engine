@@ -11,6 +11,7 @@ import { escapeRegExp, type AgentContext } from "@marinara-engine/shared";
 import { logger } from "../../lib/logger.js";
 import { isRecord } from "../../utils/large-json.js";
 import { readIllustratorImageAppearanceOverride, splitEnsembleAppearance } from "./character-prompts.js";
+import { withSceneSheetContext } from "./scene-sheet.js";
 import { COMFYUI_MAX_REFERENCE_IMAGES } from "./comfyui-reference-placeholders.js";
 
 export const WORKFLOW_VARIABLES_KEY = "marinara_variables";
@@ -341,7 +342,7 @@ export function applyImageAgentContextExtensions(
   comfyWorkflow: string | null | undefined,
   rosterIsCurrent = false,
 ): AgentContext {
-  let next = context;
+  let next = withSceneSheetContext(context, agentSettings);
   const variableInstructions = renderWorkflowVariableInstructions(readWorkflowVariableDeclarations(comfyWorkflow));
   if (variableInstructions) {
     const existing =

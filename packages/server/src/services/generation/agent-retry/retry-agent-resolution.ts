@@ -81,6 +81,7 @@ import {
 import { readPersonaFields } from "@marinara-engine/shared";
 import { pickFromRandomPool } from "../../connections/random-pool.js";
 import { parseJsonRecord } from "../../../utils/large-json.js";
+import { sceneSheetSettings } from "../../image/scene-sheet.js";
 
 export const personaFieldsOrNull = <T extends Parameters<typeof readPersonaFields>[0]>(row: T | null) =>
   row ? readPersonaFields(row) : null;
@@ -900,6 +901,11 @@ export async function resolveRetryAgents(args: {
         model: String(defaultAgentConn.model ?? "").trim(),
       }),
     );
+  }
+
+  // custom-mods: the chat's scene sheet switch, as on a fresh reply.
+  for (const { resolved } of resolvedAgents) {
+    if (resolved.type === "illustrator") resolved.settings = sceneSheetSettings(resolved, chatMode, chatMeta);
   }
 
   return { conn: connForPromptDefaults, enabledConfigs, resolvedAgents, warnings };

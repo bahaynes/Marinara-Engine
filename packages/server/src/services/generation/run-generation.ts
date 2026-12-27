@@ -1289,6 +1289,7 @@ import {
   isIllustratorNpcCastId,
 } from "../image/illustrator-npc-cast.js";
 import { namesShownByPicture } from "../image/pictured-cast.js";
+import { readFoldedSceneSheet, sceneSheetReferenceText, sceneSheetSettings } from "../image/scene-sheet.js";
 import { woundedFoeLines, resolveRoleplayAttackTags, cardNames } from "../game/roleplay-attack.service.js";
 import { gmInventoryPromptParts } from "../game/gm-inventory-prompt.js";
 import { backgroundsVisibleToChat } from "../backgrounds/background-ownership.js";
@@ -7632,6 +7633,9 @@ export function createGenerationRunner(
             presentCharactersOnly: true,
           };
         }
+        if (illustratorAgentForInterval) {
+          illustratorAgentForInterval.settings = sceneSheetSettings(illustratorAgentForInterval, chatMode, chatMeta);
+        }
         const storyboardAgentConfig = pipelineConfiguredPromptAgents.find(
           (agent) => agent.type === STORYBOARD_AGENT_ID,
         );
@@ -8635,7 +8639,8 @@ export function createGenerationRunner(
         // custom-mods: a group's shared context is resolved from its first agent, so an image agent
         // that trims character cards (presentCharactersOnly) must not share a group with trackers.
         for (const agent of pipelineAgents) {
-          if (agent.settings.presentCharactersOnly === true) agent.batchContextKey = `image-agent:${agent.id}`;
+          if (agent.settings.presentCharactersOnly === true || agent.settings.sceneSheet === true)
+            agent.batchContextKey = `image-agent:${agent.id}`;
         }
         if (chatMode === "roleplay") {
           for (const agent of pipelineAgents) {
@@ -17130,7 +17135,11 @@ export function createGenerationRunner(
                       let illustratorRefRoles: ReturnType<typeof referenceRoleOf>[] | undefined;
                       const referenceRoom = referencePictureRoom(resolveConnectionImageDefaults(referenceConnection));
                       // custom-mods (Illustrator 2): opt-in present-character gating and request-ordered refs.
-                      const requestOrderedReferences = imagePromptAgent?.settings?.referenceOrder === "requested";
+                      const sceneSheet = resolveComfyLayoutCharacterPromptLimit(referenceConnection, chatMeta)
+                        ? null
+                        : readFoldedSceneSheet(illData);
+                      const requestOrderedReferences =
+                        !!sceneSheet || imagePromptAgent?.settings?.referenceOrder === "requested";
                       let requestedReferenceNames = illCharacters.filter(
                         (name): name is string => typeof name === "string",
                       );
@@ -17445,6 +17454,15 @@ export function createGenerationRunner(
                         illustratorCharacterPrompts = layout.characterPrompts;
                         illustratorRefImages = layout.referenceImages;
                       } else {
+                        if (sceneSheet) {
+                          const referenceText = sceneSheetReferenceText({
+                            sheet: sceneSheet,
+                            referenceNames: useAvatarRefs ? referenceResolution.referenceNames : [],
+                            castText,
+                            hasLocationPicture: references.locationKept,
+                          });
+                          if (referenceText) fullPrompt += `\n\n${referenceText}`;
+                        }
                         fullPrompt = bindIllustratorReferenceTokens(fullPrompt, {
                           locationImage: spatialLocationReferenceImage,
                           referenceImages: useAvatarRefs ? referenceResolution.referenceImages : [],

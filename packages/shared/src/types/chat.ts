@@ -568,6 +568,8 @@ export interface ChatMetadata {
   illustratorIncludeCharacterAppearance?: boolean;
   /** custom-mods: keep Illustrator's cards, references and layout boxes to the scene's present characters. */
   illustratorPresentCharactersOnly?: boolean;
+  /** custom-mods: the Illustrator fills in a scene sheet and code writes the image prompt from it. */
+  illustratorSceneSheet?: boolean;
   /** Whether Illustrator should send matching character/persona avatar references to image providers. */
   illustratorUseAvatarReferences?: boolean;
   /** Where image avatar references go: the image model, the prompt writer, both, or automatic. Missing = the agent's. */

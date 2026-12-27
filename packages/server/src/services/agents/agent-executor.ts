@@ -14,6 +14,7 @@ import {
   isComfyLayoutCharacterPromptInstruction,
   rewriteIllustratorTemplateForComfyLayout,
 } from "../image/comfyui-layout-placeholders.js";
+import { foldSceneSheet, sceneSheetAnswerIncomplete, sceneSheetTemplate } from "../image/scene-sheet.js";
 import {
   measureContextBudget,
   type BaseLLMProvider,
@@ -504,7 +505,7 @@ export function renderAgentPromptTemplate(
 ): string {
   const values = options.escapeValues ? agentXmlValues : undefined;
   const withSettingMacros = renderAgentSettingsMacros(
-    applyComfyLayoutTemplate(template, context),
+    applyComfyLayoutTemplate(sceneSheetTemplate(template, context), context),
     settings,
     values?.encode,
   );
@@ -4542,7 +4543,11 @@ function parseAgentResponse(
       }
       let data = config.type === "cyoa" ? normalizeCyoaChoiceOutput(parsedData) : parsedData;
       if (config.type === "illustrator" || customAgentHasCapability(config.settings, "trigger_image_generation"))
-        data = foldComfyLayoutSceneFields(data);
+        data = foldSceneSheet(foldComfyLayoutSceneFields(data));
+      if (config.type === "illustrator" && sceneSheetAnswerIncomplete(config.settings, data)) {
+        const reason = 'Return the whole scene sheet as one JSON object, with "shouldGenerate", "place" and "people".';
+        return { type: resultType, data: { raw: responseText, parseError: true, reason } };
+      }
       // Single-group trackers tolerate
       // the incremental envelope at the root as well as under its key, then use
       // the usual merge/lock path (#7208).
