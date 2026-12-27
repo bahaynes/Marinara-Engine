@@ -19,6 +19,22 @@ if [ -z "$(git status --porcelain --untracked-files=no)" ] && grep -qx "$tree" "
   echo "[pre-push] tree $tree already passed check + regression; skipping."
   exit 0
 fi
+# The suite compares this fork's phone code with real Node, so it only means something on the Node that .nvmrc names (the
+# image, CI and the nightly run it too): on Node 26 two web-core regressions fail. With another Node, or no pnpm, on
+# PATH, nix supplies both.
+want=$(cat .nvmrc)
+node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null; }
+if [ "$(node_major)" != "$want" ] || ! command -v pnpm >/dev/null 2>&1; then
+  for package in "nodejs_$want" "corepack_$want"; do
+    out=$(nix build --no-link --print-out-paths "nixpkgs#$package" 2>/dev/null) && PATH="$out/bin:$PATH"
+  done
+  export PATH COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+fi
+if [ "$(node_major)" != "$want" ] || ! pnpm --version >/dev/null 2>&1; then
+  echo "[pre-push] The checks need Node $want (.nvmrc) and pnpm; found Node $(node --version 2>/dev/null || echo none). Put them on PATH and push again." >&2
+  exit 1
+fi
+echo "[pre-push] Checking on Node $(node --version), pnpm $(pnpm --version)."
 # One suite at a time on this machine (the nightly and a bare `pnpm regression` take the same lock). fd 9 is closed for
 # the commands, so nothing they leave running keeps the lock.
 lock="$(dirname "$validated")/suite.lock"
