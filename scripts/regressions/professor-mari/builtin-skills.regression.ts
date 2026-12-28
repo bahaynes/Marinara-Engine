@@ -365,6 +365,78 @@ try {
       commandResults: [],
     })!.includes(`${questionText}\n\nPick one.`),
   );
+
+  // ── Custom skill write actions (skill.create / update / delete) ────────────
+  const { getMariDbService } = await import("../../../packages/server/src/services/mari-db/mari-db.service.js");
+  const mariDb = getMariDbService({} as never);
+  const dryCreate = await mariDb.executeAction({
+    action: "skill.create",
+    data: { name: "Card Craft", description: "Compact cards", content: "# Card Craft\nKeep cards short." },
+    apply: false,
+  });
+  assert.equal(dryCreate.ok, true);
+  assert.equal(dryCreate.mode, "dry-run");
+  const afterDry = await mariDb.executeAction({ action: "skill.get", id: "card-craft" });
+  assert.equal(afterDry.ok, false, "dry-run skill.create must not write to disk");
+
+  const createdSkill = await mariDb.executeAction({
+    action: "skill.create",
+    data: { name: "Card Craft", description: "Compact cards", content: "# Card Craft\nKeep cards short." },
+  });
+  assert.equal(createdSkill.ok, true);
+  assert.equal(createdSkill.mode, "apply");
+  assert.equal(createdSkill.readBack?.status, "verified");
+  const createdId = (createdSkill.output as { id: string }).id;
+  assert.equal(createdId, "card-craft");
+
+  const dryUpdate = await mariDb.executeAction({
+    action: "skill.update",
+    id: createdId,
+    data: { enabled: false },
+  });
+  assert.equal(dryUpdate.mode, "dry-run", "skill.update without apply must dry-run");
+  const stillEnabled = await mariDb.executeAction({ action: "skill.get", id: createdId });
+  assert.equal((stillEnabled.output as { enabled: boolean }).enabled, true);
+
+  const updated = await mariDb.executeAction({
+    action: "skill.update",
+    id: createdId,
+    data: { description: "Updated desc", content: "# Card Craft\nPrefer traits.", enabled: false },
+    apply: true,
+  });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.readBack?.status, "verified");
+  assert.equal((updated.output as { enabled: boolean }).enabled, false);
+  assert.equal((updated.output as { description: string }).description, "Updated desc");
+
+  const squat = await mariDb.executeAction({
+    action: "skill.create",
+    data: { name: "builtin-fake", content: "# Fake\nAttempted builtin id." },
+  });
+  assert.equal(squat.ok, true);
+  assert.ok((squat.output as { id: string }).id.startsWith("user-builtin-"), "cannot squat builtin- prefix");
+
+  const editBuiltin = await mariDb.executeAction({
+    action: "skill.update",
+    id: "builtin-lorebook",
+    data: { enabled: false },
+    apply: true,
+  });
+  assert.equal(editBuiltin.ok, false, "cannot edit a built-in skill");
+  const deleteBuiltin = await mariDb.executeAction({
+    action: "skill.delete",
+    id: "builtin-lorebook",
+    apply: true,
+  });
+  assert.equal(deleteBuiltin.ok, false, "cannot delete a built-in skill");
+
+  const dryDelete = await mariDb.executeAction({ action: "skill.delete", id: createdId });
+  assert.equal(dryDelete.mode, "dry-run", "skill.delete without apply must dry-run");
+  const deleted = await mariDb.executeAction({ action: "skill.delete", id: createdId, apply: true });
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.readBack?.status, "verified");
+  const gone = await mariDb.executeAction({ action: "skill.get", id: createdId });
+  assert.equal(gone.ok, false, "deleted skill is no longer returned by skill.get");
 } finally {
   if (previousDataDir === undefined) delete process.env.DATA_DIR;
   else process.env.DATA_DIR = previousDataDir;

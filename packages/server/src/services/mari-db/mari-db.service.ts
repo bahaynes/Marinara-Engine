@@ -211,6 +211,8 @@ import { reloadFeatureSettingsIfTouched } from "../features/feature-settings.js"
 import { createAppSettingsStorage } from "../storage/app-settings.storage.js";
 import { encryptCustomToolWebhookUrl, ENCRYPTED_WEBHOOK_PREFIX } from "../../utils/custom-tool-webhook.js";
 import { getProfessorMariWorkspaceSkillsService } from "../professor-mari/workspace-skills.service.js";
+import { skillInstructions } from "../professor-mari/skill-frontmatter.js";
+import { MAX_SKILL_CONTENT_LENGTH } from "../professor-mari/workspace-skill-format.js";
 import {
   completePersonaRow,
   personaRowFromStored,
@@ -5134,14 +5136,64 @@ export class MariDbService {
   // #4851: Professor Mari's persistent standing instructions ("memories").
   // Reads (list/get) back the index-and-fetch injection; writes (remember/update/
   // forget) run through executeMutation so each surfaces a Keep/Restore card.
-  // Custom skills are injected index-and-fetch, so Mari reads a full skill body here.
-  // Read-only: skills are managed from the Skills panel, never by Mari.
+  // Custom skills live on disk under DATA_DIR/.mari-workspace/skills (built-in
+  // skills ship under src/assets/mari-skills/ and stay strictly read-only).
+  // Reads (list/get) back index-and-fetch injection; writes (create/update/delete)
+  // validate inputs, honor dry-run / apply, and read back the stored result.
   private async executeSkillAction(
     sub: string,
     args: Row,
     context: { command: string; sessionId: string; cwd?: string },
   ): Promise<MariDbCommandResult> {
-    const { skills } = await getProfessorMariWorkspaceSkillsService().list();
+    const service = getProfessorMariWorkspaceSkillsService();
+    const { skills } = await service.list();
+    const validateContent = (raw: unknown): string => {
+      if (typeof raw !== "string" || !skillInstructions(raw)) {
+        throw new Error("Skill instructions are required.");
+      }
+      if (raw.length > MAX_SKILL_CONTENT_LENGTH) {
+        throw new Error(`Skill content must be ${MAX_SKILL_CONTENT_LENGTH} characters or fewer.`);
+      }
+      return raw;
+    };
+    const readBackSkill = async (
+      id: string,
+      expected: { name: string; description: string; enabled: boolean; content: string } | null,
+    ) => {
+      const after = (await service.list()).skills;
+      const persisted = after.find((skill) => skill.id === id) ?? null;
+      if (expected === null) {
+        return persisted === null
+          ? { status: "verified" as const, checkedRows: 1 }
+          : {
+              status: "mismatch" as const,
+              checkedRows: 1,
+              mismatchCount: 1,
+              mismatches: [{ table: "mari_workspace_skills", id, column: "exists", intended: false, persisted: true }],
+            };
+      }
+      if (!persisted) {
+        return {
+          status: "mismatch" as const,
+          checkedRows: 1,
+          mismatchCount: 1,
+          mismatches: [{ table: "mari_workspace_skills", id, column: "exists", intended: true, persisted: false }],
+        };
+      }
+      const mismatches = (["name", "description", "enabled", "content"] as const)
+        .filter((column) => persisted[column] !== expected[column])
+        .map((column) => ({
+          table: "mari_workspace_skills",
+          id,
+          column,
+          intended: expected[column],
+          persisted: persisted[column],
+        }));
+      if (mismatches.length === 0) {
+        return { status: "verified" as const, checkedRows: 1 };
+      }
+      return { status: "mismatch" as const, checkedRows: 1, mismatchCount: mismatches.length, mismatches };
+    };
     switch (sub) {
       case "list": {
         // Paged and description-truncated for the same read-budget reason as instruction.list.
@@ -5160,6 +5212,111 @@ export class MariDbService {
         const id = requiredString(args, ["id", "skillId"], "skill id");
         const row = skills.find((skill) => skill.id === id) ?? null;
         return { ok: Boolean(row), mode: "read", command: context.command, output: row };
+      }
+      case "create": {
+        const data = actionDataWithTopLevel(
+          args,
+          ["data", "skill"],
+          ["name", "description", "fileName", "content", "enabled"],
+        );
+        const content = validateContent(data.content);
+        const name = typeof data.name === "string" ? data.name : null;
+        const description = typeof data.description === "string" ? data.description : null;
+        const fileName = typeof data.fileName === "string" ? data.fileName : null;
+        const enabled = firstBoolean(data, ["enabled"]) ?? true;
+        if (!appDataCreateApply(args)) {
+          return {
+            ok: true,
+            mode: "dry-run",
+            command: context.command,
+            output: { preview: { name, description, fileName, enabled, size: content.length } },
+          };
+        }
+        const created = await service.create({ name, description, fileName, content, enabled });
+        return {
+          ok: true,
+          mode: "apply",
+          command: context.command,
+          output: created,
+          readBack: await readBackSkill(created.id, created),
+        };
+      }
+      case "update": {
+        const id = requiredString(args, ["id", "skillId"], "skill id");
+        if (await service.isReadOnly(id)) {
+          return {
+            ok: false,
+            mode: "read",
+            command: context.command,
+            error: "Built-in skills are read-only. Copy it into a new skill to change it.",
+          };
+        }
+        const existing = skills.find((skill) => skill.id === id);
+        if (!existing) {
+          return { ok: false, mode: "read", command: context.command, error: `Skill ${id} not found.` };
+        }
+        const data = actionDataWithTopLevel(
+          args,
+          ["patch", "data", "skill"],
+          ["name", "description", "content", "enabled"],
+        );
+        const patch: { name?: string; description?: string; content?: string; enabled?: boolean } = {};
+        if (typeof data.name === "string") patch.name = data.name;
+        if (typeof data.description === "string") patch.description = data.description;
+        if (data.content !== undefined && data.content !== null) patch.content = validateContent(data.content);
+        const enabled = firstBoolean(data, ["enabled"]);
+        if (enabled !== undefined) patch.enabled = enabled;
+        if (Object.keys(patch).length === 0) {
+          throw new Error("skill.update needs a field to change: name, description, content, or enabled.");
+        }
+        if (firstBoolean(args, ["apply"]) !== true) {
+          return {
+            ok: true,
+            mode: "dry-run",
+            command: context.command,
+            output: {
+              preview: {
+                id,
+                ...patch,
+                ...(patch.content !== undefined ? { content: undefined, size: patch.content.length } : {}),
+              },
+            },
+          };
+        }
+        const updated = await service.update(id, patch);
+        return {
+          ok: true,
+          mode: "apply",
+          command: context.command,
+          output: updated,
+          readBack: await readBackSkill(updated.id, updated),
+        };
+      }
+      case "delete": {
+        const id = requiredString(args, ["id", "skillId"], "skill id");
+        if (await service.isReadOnly(id)) {
+          return { ok: false, mode: "read", command: context.command, error: "Built-in skills are read-only." };
+        }
+        const existing = skills.find((skill) => skill.id === id);
+        if (!existing) {
+          return { ok: false, mode: "read", command: context.command, error: `Skill ${id} not found.` };
+        }
+        if (firstBoolean(args, ["apply"]) !== true) {
+          return {
+            ok: true,
+            mode: "dry-run",
+            command: context.command,
+            output: { preview: { id, name: existing.name, delete: true } },
+          };
+        }
+        await service.delete(id);
+        return {
+          ok: true,
+          mode: "apply",
+          command: context.command,
+          output: { id, name: existing.name, deleted: true },
+          readBack: await readBackSkill(id, null),
+        };
       }
       default:
         return { ok: false, mode: "read", command: context.command, error: `Unsupported skill action: ${sub}` };

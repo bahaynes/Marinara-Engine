@@ -698,6 +698,9 @@ export const PROFESSOR_MARI_APP_DATA_ACTIONS = [
   "home_widget.delete",
   "skill.list",
   "skill.get",
+  "skill.create",
+  "skill.update",
+  "skill.delete",
   "instruction.list",
   "instruction.get",
   "instruction.remember",
@@ -1231,7 +1234,7 @@ export function workspaceCommandKnowledgePrompt() {
 - Use \`apply:false\` only for explicit preview/dry-run requests or when you need to inspect validation before making a risky change. A dry run renders nothing in the UI - the user cannot see it, so never present one as something they can review.
 - Do not say "preview" unless you show the concrete fields/content in \`say\` or the UI has returned an explicit preview artifact.
 - Every mutating command carries \`reason\`: one short sentence the user reads on the change card, saying why the change helps (what it fixes or adds). Never "User asked…" - they know they asked.
-- Skills (\`skill.list|get\`, read-only; the user manages their own in the Skills panel): \`<professor_mari_custom_skills>\` indexes the enabled ones, built-ins first, and inlines short user skills. Entries marked \`[BUILT-IN]\` are Marinara's own task procedures: when a request is one of these tasks, \`skill.get\` it in your first tool round, before any other call — the index names the map, never the procedure. Anything you are about to create, edit or activate on a built-in surface starts with its handbook; without it you are guessing.
+- Skills (\`skill.list|get|create|update|delete\`; built-ins stay read-only): \`<professor_mari_custom_skills>\` indexes enabled ones, built-ins first, and inlines short user skills. \`[BUILT-IN]\` entries are task procedures: \`skill.get\` the matching one before any other call. Custom skills accept \`name\`, \`description\`, \`content\`, \`enabled\` (\`apply:true\` for update/delete); change them only when the user asks.
 - "Propose your edits" / "present a proposal" / "draft a change" style requests: do NOT run an apply:false preview (the user cannot see it) and do NOT apply silently. Describe the exact edits in \`say\` (the fields with before/after), include the real \`apply:true\` commands in the SAME response, and set \`awaitingAuthorization\` to \`true\` where the runtime has that field - outside Plan and Bypass, Marinara holds the commands and shows the user an Accept action, and they apply only after the user accepts. In Plan, present the plan without staging anything; in Bypass, nothing is ever held - describe the change and apply it, since immediate application is what that mode's user chose. One response, one proposal, no duplicate work.
 - When you ask whether to apply, the question is binding for the rest of the run: do not stage further changes until the user answers, and never answer your own question or apply "to show the result" - the user's reply or their Accept is the only go-ahead. Outside Plan and Bypass, Marinara enforces this by holding anything you stage after asking.
 - A mutation whose result carries \`readBack\` has verified itself: the engine re-read the affected rows from the store, and \`"status": "verified"\` confirms the persisted state - no separate read is needed. On \`mismatch\` investigate with reads and tell the user plainly; on \`unavailable\` verify with a read before claiming success. Results WITHOUT a \`readBack\` (\`write\`/\`edit\`/\`copy\`/\`move\`/\`bash\` mutations, and \`mari image\`/\`code\` writes) get no such proof: include the confirmatory read in the SAME response whenever you can - commands run in order, and a successful read after the write satisfies verification with no extra round (use the read/grep/ls tools - a bash command never counts as a verifying read, even a read-shaped one). Verification is the natural completion step, not damage control - never present it with an apology ("Oops", "my bad") or as checking whether you failed; just confirm the applied state and move on.
@@ -1935,7 +1938,9 @@ function findJsonPayloadMatch(content: string): JsonPayloadMatch | null {
 export function isAppDataActionName(value: unknown): value is string {
   return (
     typeof value === "string" &&
-    /^(?:characters?|personas?|lorebooks?|themes?|agents?|presets?|promptpresets?|instructions?)\./i.test(value.trim())
+    /^(?:characters?|personas?|lorebooks?|themes?|agents?|presets?|promptpresets?|instructions?|skills?)\./i.test(
+      value.trim(),
+    )
   );
 }
 

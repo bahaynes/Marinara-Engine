@@ -57,3 +57,29 @@ for (const action of ["instruction.remember", "instruction.update", "instruction
     `${action} classifies as a mutation`,
   );
 }
+assert.equal(isAppDataActionName("skill.get"), true, "the recovery parser recognizes skill.get");
+assert.equal(isAppDataActionName("skill.create"), true, "the recovery parser recognizes skill.create");
+assert.equal(isAppDataActionName("skills.update"), true, "the recovery parser tolerates plural skills.*");
+for (const action of ["skill.list", "skill.get"]) {
+  assert.equal(
+    isMutatingWorkspaceCommand({ id: `s-${action}`, name: "app_data", arguments: { action } }),
+    false,
+    `${action} classifies as a read`,
+  );
+}
+assert.equal(
+  isMutatingWorkspaceCommand({
+    id: "s-preview",
+    name: "app_data",
+    arguments: { action: "skill.create", apply: false },
+  }),
+  false,
+  "skill.create preview classifies as non-mutating",
+);
+for (const action of ["skill.create", "skill.update", "skill.delete"]) {
+  assert.equal(
+    isMutatingWorkspaceCommand({ id: `s-${action}`, name: "app_data", arguments: { action, apply: true } }),
+    true,
+    `${action} classifies as a mutation`,
+  );
+}
