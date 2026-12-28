@@ -51,7 +51,6 @@ import {
   applyAvatarFeatures,
   avatarDrawDue,
   avatarsUnderLoad,
-  lastStageSpeaker,
   nextStageSpeaker,
   noticeAvatarTalking,
   ownerKey,
@@ -64,6 +63,7 @@ import {
   type StageAvatar,
   type StageAvatarSummary,
 } from "./avatar-stage-logic";
+import { lastStageSpeaker } from "./avatar-stage-speaker";
 import { useAvatarRenderer } from "./use-avatar-renderer";
 import { useWardrobeMeshPicks } from "./use-wardrobe-mesh-picks";
 import { resolveMeshAvatarConfigForWardrobe } from "./wardrobe-mesh-resolve";

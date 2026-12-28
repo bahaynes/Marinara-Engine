@@ -6600,7 +6600,6 @@ export function createGenerationRunner(
             gameSpecialInstructions: gmCtx.gameSpecialInstructions,
             canGenerateBackgrounds: gmCtx.canGenerateBackgrounds,
             artStylePrompt: gmCtx.artStylePrompt,
-            combatStyle: gmCtx.combatStyle,
             addressMode,
             playerDiceRollSubmitted,
             // One-request dice (#6215). Off, the three fields below are inert.
@@ -8277,7 +8276,7 @@ export function createGenerationRunner(
           messages: finalMessages,
           chatEnableAgents: promptEnableAgents,
           ...shownTrackers,
-          activeAgentIds: promptActiveAgentIds,
+          activeAgentIds: shownTrackers.activeAgentIds.filter(agentTrialAllows),
           latestGameState,
           beholderState: latestBeholderState,
           chatMetadata: chatMeta,

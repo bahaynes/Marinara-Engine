@@ -411,8 +411,7 @@ export function resolveEmbeddingEndpointUrl(baseUrl: string): string {
  * A 429 whose body says a billing quota is used up (NanoGPT's weekly subscription limit, OpenAI's
  * insufficient_quota). Waiting minutes cannot clear it, so it fails at once instead of pausing.
  */
-export const QUOTA_EXHAUSTED_PATTERN =
-  /insufficient_quota|exceeded your current quota|\b(?:daily|weekly|monthly)\b[^.]{0,60}\blimit exceeded/i;
+export const QUOTA_EXHAUSTED_PATTERN = /"insufficient_quota"|\b(?:daily|weekly|monthly)\b[^.]{0,60}\blimit exceeded/i;
 
 export function isQuotaExhaustedError(error: unknown): error is LLMHttpError {
   return error instanceof LLMHttpError && error.status === 429 && QUOTA_EXHAUSTED_PATTERN.test(error.message);

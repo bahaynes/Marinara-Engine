@@ -21,7 +21,6 @@ import {
   type RoleplayWhisperRecipient,
   type WrapFormat,
   messageSpeakerId,
-  type GameSkillDefinition,
 } from "@marinara-engine/shared";
 import {
   directMessageSpans,

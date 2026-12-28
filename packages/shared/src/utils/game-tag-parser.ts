@@ -906,7 +906,6 @@ export function parseGmTags(content: string, options: { lastState?: boolean } = 
   return result;
 }
 
-
 const GAME_NARRATION_EFFECT_PREFIX_RE =
   /\{(?:shake|shout|whisper|glow|pulse|wave|flicker|drip|bounce|tremble|glitch|expand):/gi;
 const ALLOWED_STANDALONE_NARRATION_HTML_TAG_RE = /^\/?(?:strong|em|br|span)(?:\s|$)/i;

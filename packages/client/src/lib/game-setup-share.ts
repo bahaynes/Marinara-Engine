@@ -339,7 +339,8 @@ function parseShareConfig(value: unknown): GameSetupConfig {
 
   if (
     value.combatStyle !== undefined &&
-    !(BUILT_IN_GAME_COMBAT_STYLES as readonly unknown[]).includes(value.combatStyle)
+    !(BUILT_IN_GAME_COMBAT_STYLES as readonly unknown[]).includes(value.combatStyle) &&
+    value.combatStyle !== "triage"
   ) {
     throw new Error(translate("ui.game.gamesetupshare.invalidCombatStyle"));
   }

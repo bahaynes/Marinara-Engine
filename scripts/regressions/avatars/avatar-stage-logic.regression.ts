@@ -29,7 +29,6 @@ import {
   avatarTargetFps,
   chatAvatarAgentIds,
   chatAvatarParticipants,
-  lastStageSpeaker,
   nextStageSpeaker,
   pickAvatarKind,
   recordAvatarDrawCost,
@@ -38,6 +37,7 @@ import {
   withSpriteAvatar,
   type AvatarDrawClock,
 } from "../../../packages/client/src/features/avatars/stage/avatar-stage-logic.ts";
+import { lastStageSpeaker } from "../../../packages/client/src/features/avatars/stage/avatar-stage-speaker.ts";
 import { wardrobeSpriteList } from "../../../packages/client/src/components/chat/wardrobe-sprite-list.ts";
 import { avatarAgentKinds } from "../../../packages/client/src/features/avatars/setup/avatar-setup-logic.ts";
 import { buildPngtuberLayersFromSprites } from "../../../packages/client/src/features/avatars/renderers/pngtuber/pngtuber-layers.ts";

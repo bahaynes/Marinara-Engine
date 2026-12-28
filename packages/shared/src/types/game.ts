@@ -30,7 +30,7 @@ export type GameGmMode = "standalone" | "character";
  * - `triage`: medical trauma triage encounters on the tactical-combat grid engine, reskinned
  *   as stabilizing a patient instead of fighting an enemy.
  */
-export const BUILT_IN_GAME_COMBAT_STYLES = ["classic", "tactical", "narrated", "triage"] as const;
+export const BUILT_IN_GAME_COMBAT_STYLES = ["classic", "tactical", "narrated"] as const;
 export type BuiltInGameCombatStyle = (typeof BUILT_IN_GAME_COMBAT_STYLES)[number];
 
 /**
