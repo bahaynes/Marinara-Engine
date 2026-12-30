@@ -82,6 +82,7 @@ GENERATED = {"pnpm-lock.yaml": None, "docs/extending/ruleset.schema.json": ["pnp
 # package again from the merged sources, one patch version above upstream's.
 PACKAGE_BUILT = re.compile(r"packages/([^/]+)/(?:client\.js|server\.mjs|manifest\.json|CHANGELOG\.md)")
 PACKAGE_BUILDER = "scripts/build-feature-packages.mjs"
+RULESET_BUILDER = "scripts/build-ruleset-packages.mjs"  # rebuilds every ruleset package; they have no src folder
 # Syntax only (no type check), with the dev repo's own TypeScript, because the scratch clone has no node_modules
 # until after the rebase. A resolved hunk once repeated the JSX closers below the conflict (2026-12-17 replay).
 TS_MODULE = f"{PROFILE['repo']}/node_modules/typescript"
@@ -1798,7 +1799,7 @@ def rebase(onto, model, log):
             paths.remove(path)
         if PROFILE["label"] == "Marinara-Agents":
             touched = {m[1] for m in map(PACKAGE_BUILT.match, out("show", "--format=", "--name-only", "REBASE_HEAD").splitlines()) if m}
-            built = {p for p in touched if out("ls-tree", "HEAD", f"packages/{p}/src")}  # the others are written by hand
+            built = {p for p in touched if out("ls-tree", "HEAD", f"packages/{p}/src") or is_ruleset("REBASE_HEAD", p)}  # the others are written by hand
             for path in list(paths):
                 m = PACKAGE_BUILT.fullmatch(path)
                 if built and path.startswith(("catalog/", "artifacts/")) or m and m[1] in built:
@@ -1896,6 +1897,44 @@ def run(cmd, timeout, cwd=None):
         return False, f"{' '.join(cmd)} did not finish within {timeout // 60} minutes\n{p.communicate()[0][-2000:]}"
 
 
+def is_ruleset(rev, package):
+    text = git("show", f"{rev}:packages/{package}/manifest.json", check=False).stdout
+    return bool(text) and "ruleset" in json.loads(text).get("kind", [])
+
+
+def write_release_notes(i, new, old_base, fork, upstream):
+    """Upstream's changelog with the fork's own release notes on top, under the new version."""
+    show = lambda rev, path: git("show", f"{rev}:{path}", check=False).stdout
+    notes = f"packages/{i}/CHANGELOG.md"
+    known = set((show(upstream, notes) + show(old_base, notes)).splitlines())
+    own = [l for l in show(fork, notes).splitlines() if l.startswith("- ") and l not in known]
+    title, _, rest = show(upstream, notes).partition("\n## ")
+    open(f"{WORK}/{notes}", "w", encoding="utf-8").write(
+        f"{title}\n## {new} — {datetime.date.today()}\n\n" + "\n".join(own or ["- Fork changes on top of the upstream release."])
+        + (f"\n\n## {rest}" if rest else "\n"))
+
+
+def rebuild_rulesets(ids, old_base, fork, upstream):
+    """Like rebuild_packages, for rulesets: their data files are the source and the manifest holds the version. One
+    upstream doesn't have keeps the fork's version; its catalog entry may still have been dropped at a conflict."""
+    for i in sorted(ids):
+        theirs = git("show", f"{upstream}:packages/{i}/manifest.json", check=False).stdout
+        data = [f"packages/{i}/{name}" for name in ("ruleset.json", "catalogs", "locales")]
+        if not theirs or not git("diff", "--quiet", upstream, "HEAD", "--", *data, check=False).returncode:
+            continue
+        path = f"packages/{i}/manifest.json"
+        text = read_if_exists(path)
+        major, minor, patch = max([int(n) for n in json.loads(t)["version"].split(".")] for t in (theirs, text))
+        new = f"{major}.{minor}.{patch + 1}"
+        open(f"{WORK}/{path}", "w", encoding="utf-8").write(re.sub(r'(\n  "version": ")[^"]+"', rf'\g<1>{new}"', text, count=1))
+        write_release_notes(i, new, old_base, fork, upstream)
+    ok, tail = run(["node", RULESET_BUILDER], 900)
+    if ok:
+        git("add", "-A", "--", "packages", "catalog", "artifacts")
+        git("commit", "-q", "-m", f"nightly: {', '.join(sorted(ids))} rebuilt after the rebase", check=False)
+    return ok, tail
+
+
 def rebuild_packages(ids, old_base, fork, upstream):
     """Builds these Agents packages again from the merged sources. A package whose sources now equal upstream's keeps
     upstream's build; the others go out one patch above upstream's version, with the fork's release notes, or the
@@ -1920,13 +1959,7 @@ def rebuild_packages(ids, old_base, fork, upstream):
         major, minor, patch = max(number(theirs[2]), number(ours[2]))
         new = f"{major}.{minor}.{patch + 1}"
         open(f"{WORK}/{PACKAGE_BUILDER}", "w", encoding="utf-8").write(entry.sub(lambda m: f'{m[1]}{new}"', code, count=1))
-        notes = f"packages/{i}/CHANGELOG.md"
-        known = set((show(upstream, notes) + show(old_base, notes)).splitlines())
-        own = [l for l in show(fork, notes).splitlines() if l.startswith("- ") and l not in known]
-        title, _, rest = show(upstream, notes).partition("\n## ")
-        open(f"{WORK}/{notes}", "w", encoding="utf-8").write(
-            f"{title}\n## {new} — {datetime.date.today()}\n\n" + "\n".join(own or ["- Fork changes on top of the upstream release."])
-            + (f"\n\n## {rest}" if rest else "\n"))
+        write_release_notes(i, new, old_base, fork, upstream)
         for t in changed_tests:
             text = read_if_exists(t)
             open(f"{WORK}/{t}", "w", encoding="utf-8").write(re.sub(r'(manifest\.version, ")' + re.escape(theirs[2]) + '"', rf'\g<1>{new}"', text))
@@ -2099,7 +2132,12 @@ def main():
         if ok and PROFILE["label"] == "Marinara-Agents" and (fixed := format_fork_files(reached)):
             commit_files("nightly: format fixes after the rebase", fixed)
         if ok and packages:
-            ok, tail = rebuild_packages({p.split("/")[1] for p in packages}, old_base, fork, reached)
+            ids = {p.split("/")[1] for p in packages}
+            rulesets = {i for i in ids if is_ruleset("HEAD", i)}
+            if rulesets:  # first: the feature builder refuses a catalog whose ruleset entries are behind their changelogs
+                ok, tail = rebuild_rulesets(rulesets, old_base, fork, reached)
+            if ok:
+                ok, tail = rebuild_packages(ids - rulesets, old_base, fork, reached)
         if PROFILE["label"] == "Marinara":  # also when merged without a conflict: two sides' edits can still be stale
             lock |= {p for p, cmd in GENERATED.items() if cmd and os.path.exists(os.path.join(WORK, p))}
         for path in sorted(lock):
