@@ -154,6 +154,13 @@ import io
 reply = "SUMMARY: moved\\n<<<RESOLVED>>>\\n  a(1,\\n    2);\\n  fork();\\n<<<END_RESOLVED>>>"
 m.resolve_file("clash.ts", "fork", "x", fallback, io.StringIO())
 assert "2);\\n  fork();" in m.read_if_exists("clash.ts"), "a line the text rule misplaced goes to the model"
+h = {"base": '  app.get("/", async () => {\\n    return storage.list();\\n  });\\n',
+     "head": '  app.get("/", async () =>\\n    (await storage.list()).map((conn) =>\\n      conn.provider === "image"\\n        ? { ...conn, takes: imageTakes(conn) }\\n        : conn,\\n    ),\\n  );\\n',
+     "fork": '  app.get("/", async () => {\\n    const rows = await storage.list();\\n    return rows.map((row) =>\\n      row.provider === "image"\\n        ? { ...row, slots: pictureSlots(row) }\\n        : row,\\n    );\\n  });\\n'}
+answer = lambda text: m.extract_resolved_hunk("SUMMARY: s\\n<<<RESOLVED>>>\\n" + text + "<<<END_RESOLVED>>>", None, h)[2]
+assert answer(h["head"].replace("imageTakes(conn)", "imageTakes(conn), slots: pictureSlots(conn)")) is None, "upstream's variable names may stand"
+assert "slots" in (answer(h["head"]) or ""), "a dropped fork edit is still refused"
+assert answer(h["fork"]), "a dropped upstream edit is still refused"
 stuck = m.format_discord("GREEN: rebased, up to upstream abc (436 newer commits left out)\\nBlocked by upstream commit x", "", up, 610, [], [], "")
 assert "STUCK" in stuck and "436" in stuck and "GREEN" not in stuck, stuck
 `.replace("sys_steps", JSON.stringify(steps));

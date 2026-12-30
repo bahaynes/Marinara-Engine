@@ -378,7 +378,10 @@ def fork_edit_lost(h, resolved):
     """A word the fork's side uses more often than the ancestor, and the resolution no more often than upstream: the
     fork's edit went missing. Counts, because an edit can be one word that also stands elsewhere (`blob:`)."""
     count = lambda text, word: len(re.findall(rf"(?<![\w$]){re.escape(word)}(?![\w$])", text))
+    skip = local_names(h["fork"])
     for word in dict.fromkeys(re.findall(r"[\w$]+", h["fork"])):
+        if word in skip or re.fullmatch(GENERIC_WORDS, word):
+            continue
         base, head = count(h["base"], word), count(h["head"], word)
         if count(h["fork"], word) > base >= head and count(resolved, word) <= head:
             return word
@@ -387,6 +390,16 @@ def fork_edit_lost(h, resolved):
 
 # Keywords that alone do not make a line the fork's own (`import {`, `} from`, `return (`): not checked for revival.
 GENERIC_WORDS = r"\b(import|export|from|type|const|let|return|async|await|default|else|if|for|of|in|new)\b"
+
+
+def local_names(text):
+    """Plain variables and arrow parameters text declares. When both sides rewrote one statement, the right merge uses
+    one side's names, so a missing one is no lost edit (2026-12-30: `rows`/`row` against upstream's `conn` stopped the
+    Engine nightly). A variable holding a function still counts: dropping it drops the function."""
+    return (set(re.findall(r"\b(?:const|let)\s+([\w$]+)\s*=(?![^\n]*(?:=>|\bfunction\b))", text))
+            | set(re.findall(r"\(([\w$]+)\)\s*=>", text)))
+
+
 RENAMED_OPENER_RATIO = 0.6  # how alike a deleted bracket opener and an upstream line must read to be one block renamed
 
 
@@ -417,12 +430,21 @@ def same_lines(a, b):
     return dict(zip(keep_b, keep_a))
 
 
-def missing_lines(rows, resolved):
+def missing_lines(rows, resolved, ignore=frozenset()):
     """The rows whose content is gone from a resolution: under 80% of a row's own words appear in it. A line joined
     with the next or moved onto upstream's renamed helper is still there; a dropped function or check is not."""
-    words = lambda text: set(re.findall(r"[A-Za-z_$][\w$]{2,}", re.sub(GENERIC_WORDS, "", text)))
+    words = lambda text: set(re.findall(r"[A-Za-z_$][\w$]{2,}", re.sub(GENERIC_WORDS, "", text))) - ignore
     present, lines = words(resolved), {l.strip() for l in resolved.splitlines()}
     return [r for r in rows if r not in lines and len(words(r) & present) < 0.8 * len(words(r))]
+
+
+def only_renamed(rows, resolved, h, side, other):
+    """True when the rows of side read as missing only because the resolution uses the other side's variable names:
+    without those names the lines are there, and so is every other word side adds (comments aside)."""
+    code = lambda text: re.sub(r"(?m)(?<!:)//.*$", "", text)
+    names = local_names(h[side])
+    return bool(names) and len(missing_lines(rows, resolved, names)) <= max(2, FORK_LINES_LOST_SHARE * len(rows)) and not \
+        fork_edit_lost({"base": code(h["base"]), "head": code(h[other]), "fork": code(h[side])}, code(resolved))
 
 
 def extract_resolved_hunk(reply, lines=None, h=None):
@@ -506,7 +528,7 @@ def extract_resolved_hunk(reply, lines=None, h=None):
         added = [r for i, r in enumerate(fork_rows) if i not in unchanged and len(r) > 3
                  and not re.fullmatch(r"[\s)\]};,]*", r)]
         lost = missing_lines([r for r in added if r not in keep], resolved)
-        if added and len(lost) > max(2, FORK_LINES_LOST_SHARE * len(added)):
+        if added and len(lost) > max(2, FORK_LINES_LOST_SHARE * len(added)) and not only_renamed(added, resolved, h, "fork", "head"):
             return None, None, (f"the block drops {len(lost)} of the {len(added)} lines the fork adds, e.g. {lost[0]!r}:"
                                 " keep every fork addition, applied to upstream's current code")
         # Upstream's additions must survive the same way: a resolution once dropped a new permission check while its
@@ -515,7 +537,7 @@ def extract_resolved_hunk(reply, lines=None, h=None):
         standing = same_lines(st(h["base"]), head_rows)
         new_up = [r for i, r in enumerate(head_rows) if i not in standing and len(r) > 3 and not re.fullmatch(r"[\s)\]};,]*", r)]
         gone = missing_lines(new_up, resolved)
-        if len(gone) > max(2, FORK_LINES_LOST_SHARE * len(new_up)):
+        if len(gone) > max(2, FORK_LINES_LOST_SHARE * len(new_up)) and not only_renamed(new_up, resolved, h, "head", "fork"):
             return None, None, (f"the block drops {len(gone)} of the {len(new_up)} lines UPSTREAM added since the ancestor, e.g."
                                 f" {gone[0]!r}: keep upstream's additions and apply the fork's change to them")
         # The mirror: a line the fork deletes, and upstream left as it was, stays deleted (2026-12-18 replay: the
