@@ -955,8 +955,11 @@ const COMMANDS: SlashCommand[] = [
         const updated = Math.min(MAX_INSPIRATION_CAP, current + 1);
         await api.patch(`/chats/${ctx.chatId}/metadata`, { gameInspiration: updated });
         ctx.invalidate();
-        toast.success(`✨ Inspiration awarded! (${updated}/${MAX_INSPIRATION_CAP})`);
-        return { handled: true, feedback: `Inspiration awarded! Current: ${updated}/${MAX_INSPIRATION_CAP}` };
+        toast.success(translate("ui.chat.slash.inspire.awarded", { current: updated, max: MAX_INSPIRATION_CAP }));
+        return {
+          handled: true,
+          feedback: translate("ui.chat.slash.inspire.awarded", { current: updated, max: MAX_INSPIRATION_CAP }),
+        };
       } catch (err: any) {
         return { handled: true, feedback: `Failed to award inspiration: ${err.message}` };
       }

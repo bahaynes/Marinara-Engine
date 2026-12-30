@@ -196,7 +196,7 @@ export function NpcRegistryModal({ open, onClose, chatId }: NpcRegistryModalProp
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder={localizeUi("ui.npcRegistry.searchPlaceholder", {
-              defaultValue: "Search NPCs by name, alias, or pronoun...",
+              defaultValue: "Search NPCs by name, alias, or pronoun…",
             })}
             className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] py-1.5 pl-9 pr-3 text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
           />

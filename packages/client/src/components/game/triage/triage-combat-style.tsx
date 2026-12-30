@@ -229,7 +229,12 @@ function TriageCombatSurfaceComponent({ ctx }: { ctx: CombatSurfaceContext }) {
         })
         .then((res) => {
           for (const g of res.grown) {
-            toast(`${g.characterName}'s ${g.attributeName} improved!`);
+            toast(
+              localizeUi("ui.game.triagecombatsurfacecomponent.value1SValue2Improved", {
+                value1: g.characterName,
+                value2: g.attributeName,
+              }),
+            );
           }
         })
         .catch(() => {});

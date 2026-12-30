@@ -387,8 +387,7 @@ export function TriageCombatUI({
               className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1 text-[0.7rem] font-semibold text-white/70"
             >
               <Clock size={11} />
-              {order.actionName} — {order.roundsRemaining} {localizeUi("ui.game.triagecombatui.round")}
-              {order.roundsRemaining === 1 ? "" : localizeUi("ui.game.triagecombatui.roundPlural")}
+              {order.actionName} — {localizeUi("ui.game.triagecombatui.round", { count: order.roundsRemaining })}
             </span>
           ))}
         </div>
