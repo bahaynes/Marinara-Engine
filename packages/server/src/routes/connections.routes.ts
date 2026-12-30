@@ -97,7 +97,6 @@ import {
 } from "../services/media/atlas-cloud-video-schema.js";
 import { notFound } from "../utils/not-found.js";
 import { isRecord } from "../utils/large-json.js";
-import { imageConnectionTakesReferences } from "../services/image/writer-reference-pictures.js";
 
 const connectionImages = openMediaStore("connectionImages");
 

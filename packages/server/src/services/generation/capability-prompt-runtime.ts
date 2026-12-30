@@ -1,3 +1,4 @@
+import type { ChatMessage } from "../llm/base-provider.js";
 import type { DB } from "../../db/connection.js";
 import { logger } from "../../lib/logger.js";
 import { findTrackerContextInsertIndex } from "../../routes/generate/generate-route-utils.js";
@@ -116,7 +117,7 @@ function fallbackLoreText(
  * instructions to the system message later puts them in front of it, because the context fit cuts from the end.
  */
 export async function injectCapabilityContexts(
-  messages: Array<{ role: "system" | "user" | "assistant"; content: string; contextKind?: string }>,
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string; contextKind?: ChatMessage["contextKind"] }>,
   request: CapabilityPromptContextRequest,
   db: DB,
   sectionTokens: ReadonlyMap<string, RuntimeAgentSectionTokens>,

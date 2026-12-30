@@ -914,8 +914,6 @@ export async function applyRetryResultEffects(args: {
               imageConnection: referenceConnection,
               usesChatSettings: usesChatIllustratorSettings,
             });
-            // custom-mods: the fork's name for "reference pictures are sent with this illustration".
-            const useAvatarRefs = !subjectOnly && includeReferences;
             const spatialLocationReferenceImage = subjectOnly
               ? null
               : await resolveSpatialLocationReferenceImage({
