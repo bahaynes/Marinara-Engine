@@ -537,7 +537,9 @@ def extract_resolved_hunk(reply, lines=None, h=None):
         standing = same_lines(st(h["base"]), head_rows)
         new_up = [r for i, r in enumerate(head_rows) if i not in standing and len(r) > 3 and not re.fullmatch(r"[\s)\]};,]*", r)]
         gone = missing_lines(new_up, resolved)
-        if len(gone) > max(2, FORK_LINES_LOST_SHARE * len(new_up)) and not only_renamed(new_up, resolved, h, "head", "fork"):
+        # A few may be reworded, but not all of them (2026-12-29: the [mask] prompt line, two of two), nor a whole UI text.
+        keys = [m[1] for m in map(JSON_ROW.fullmatch, gone) if m and m[1] not in resolved]
+        if gone and (keys or len(gone) == len(new_up) or len(gone) > max(2, FORK_LINES_LOST_SHARE * len(new_up))) and not only_renamed(new_up, resolved, h, "head", "fork"):
             return None, None, (f"the block drops {len(gone)} of the {len(new_up)} lines UPSTREAM added since the ancestor, e.g."
                                 f" {gone[0]!r}: keep upstream's additions and apply the fork's change to them")
         # The mirror: a line the fork deletes, and upstream left as it was, stays deleted (2026-12-18 replay: the
@@ -724,6 +726,37 @@ def replant_insertions(h):
     return "".join(("" if i in cut else row) + "".join(plants.get(i, [])) for i, row in enumerate(head))
 
 
+JSON_ROW = re.compile(r'\s*("(?:[^"\\]|\\.)+")\s*:\s*("(?:[^"\\]|\\.)*"),\s*')
+
+
+def merge_json_rows(h):
+    """Merges a hunk made only of `"key": "text",` rows (the UI texts) by key: upstream's rows, with the texts the fork
+    added, changed or deleted. Where both changed one text the fork's stands. None when any line is something else."""
+    sides = {}
+    for side in ("base", "head", "fork"):
+        text = "" if h[side] == "(no common ancestor section)" else h[side]
+        rows = [(JSON_ROW.fullmatch(l), l) for l in text.splitlines(keepends=True) if l.strip()]
+        if not all(m for m, _ in rows) or len({m[1] for m, _ in rows}) != len(rows):
+            return None
+        sides[side] = {m[1]: (m[2], l) for m, l in rows}
+    base, head, fork = sides["base"], sides["head"], sides["fork"]
+    value = lambda rows, key: rows[key][0] if key in rows else None
+    merged = [(k, l) for k, (v, l) in head.items() if k in fork or k not in base or v != value(base, k)]
+    before = None  # a new row goes after the one it follows on the fork's side
+    for k, (v, l) in fork.items():
+        at = next((i for i, (key, _) in enumerate(merged) if key == k), None)
+        if v != value(base, k):
+            if at is not None:
+                merged[at] = (k, l)
+            else:
+                after = next((i for i, (key, _) in enumerate(merged) if key == before), -1 if before is None else len(merged) - 1)
+                merged.insert(after + 1, (k, l))
+        before = k
+    if list(head) == sorted(head) and list(fork) == sorted(fork):
+        merged.sort()
+    return "".join(l for _, l in merged)
+
+
 def fork_already_in_head(h):
     """True when the fork's side only adds lines to the base and HEAD already has every added line, in order: an
     earlier fork commit or upstream brought the same code in (2026-12-17 replay: game.routes.ts imports, which the
@@ -847,7 +880,8 @@ def resolve_file(path, commit, model, ask, logf, replant=True):
         h = parse_conflict_hunks(text)[0]
         lines = text.splitlines(keepends=True)
         moot = edits_in_deleted_code(h)
-        for rule, why in ((lambda x: moot and moot[0], f"{DROPPED_EDIT}: {'; '.join(moot[1])[:600] if moot else ''}"),
+        for rule, why in ((merge_json_rows, "texts merged by key"),
+                          (lambda x: moot and moot[0], f"{DROPPED_EDIT}: {'; '.join(moot[1])[:600] if moot else ''}"),
                           (version_only, "upstream's version number kept; the package is rebuilt above it"),
                           (lambda x: x["head"] if fork_already_in_head(x) else None,
                            "upstream side kept; it already has the fork's lines"),
@@ -979,7 +1013,7 @@ def resolve_stop(paths, commit, model, log):
         before[path] = text
         parsed = parse_conflict_hunks(text) if text is not None else None
         if parsed:
-            hunks += len(parsed)
+            hunks += sum(merge_json_rows(h) is None for h in parsed)  # the others never reach a model
             ranges = ", ".join(f"{h['start'] + 1}-{h['end']}" for h in parsed)
             loc_lines.append(f"- {path}: conflict markers at lines {ranges}")
         else:

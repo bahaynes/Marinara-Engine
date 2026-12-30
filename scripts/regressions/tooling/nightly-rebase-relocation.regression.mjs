@@ -161,6 +161,12 @@ answer = lambda text: m.extract_resolved_hunk("SUMMARY: s\\n<<<RESOLVED>>>\\n" +
 assert answer(h["head"].replace("imageTakes(conn)", "imageTakes(conn), slots: pictureSlots(conn)")) is None, "upstream's variable names may stand"
 assert "slots" in (answer(h["head"]) or ""), "a dropped fork edit is still refused"
 assert answer(h["fork"]), "a dropped upstream edit is still refused"
+mask = {"base": '  if (roll)\\n', "head": '  if (mask)\\n    lines.push(MASK_REMINDER);\\n  if (roll)\\n', "fork": '  if (roll && dice)\\n'}
+assert m.extract_resolved_hunk("SUMMARY: s\\n<<<RESOLVED>>>\\n  if (roll && dice)\\n<<<END_RESOLVED>>>", None, mask)[2], "upstream's only addition may not vanish"
+rows = lambda **texts: "".join(f'  "{k}": "{v}",\\n' for k, v in texts.items())
+texts = {"base": rows(a="A", c="C", e="E", g="G"), "head": rows(a="A", b="up", c="C up", e="E", g="G up"), "fork": rows(a="A fork", c="C", d="fork", g="G fork")}
+assert m.merge_json_rows(texts) == rows(a="A fork", b="up", c="C up", d="fork", g="G fork"), m.merge_json_rows(texts)
+assert m.merge_json_rows({**texts, "fork": "const a = 1;\\n"}) is None
 stuck = m.format_discord("GREEN: rebased, up to upstream abc (436 newer commits left out)\\nBlocked by upstream commit x", "", up, 610, [], [], "")
 assert "STUCK" in stuck and "436" in stuck and "GREEN" not in stuck, stuck
 `.replace("sys_steps", JSON.stringify(steps));
