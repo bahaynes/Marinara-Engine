@@ -18601,6 +18601,7 @@
   "ui.game.triagecombatui.notEnoughApThisRound": "Not enough AP this round.",
   "ui.game.triagecombatui.r": "R",
   "ui.game.triagecombatui.round": "round",
+  "ui.game.triagecombatui.roundPlural": "s",
   "ui.game.triagecombatui.skillValue1": "· Skill +{{value1}}",
   "ui.game.triagecombatui.skipInteractivePlayAndLetTheTeamSSkill": "Skip interactive play and let the team's skill decide the outcome now? The result still gets narrated.",
   "ui.game.triagecombatui.spo2": "SpO2",

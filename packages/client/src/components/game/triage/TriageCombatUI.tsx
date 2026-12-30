@@ -388,7 +388,7 @@ export function TriageCombatUI({
             >
               <Clock size={11} />
               {order.actionName} — {order.roundsRemaining} {localizeUi("ui.game.triagecombatui.round")}
-              {order.roundsRemaining === 1 ? "" : localizeUi("ui.noodle.stageprofileview.s")}
+              {order.roundsRemaining === 1 ? "" : localizeUi("ui.game.triagecombatui.roundPlural")}
             </span>
           ))}
         </div>
