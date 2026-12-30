@@ -199,19 +199,17 @@ export function AnimatedDiceRoll({
 
   const hasFormulaBreakdown =
     sumsToTotal && (attributeModifier !== undefined || proficiency !== undefined || situationalModifier !== undefined);
-  const breakdownRemainder = useMemo(() => {
-    if (!hasFormulaBreakdown) return 0;
-    const accounted = (attributeModifier ?? 0) + (proficiency ?? 0) + (situationalModifier ?? 0);
-    return modifier - accounted;
-  }, [hasFormulaBreakdown, modifier, attributeModifier, proficiency, situationalModifier]);
-  const reasonDescription = useMemo(() => {
+  const breakdownRemainder = hasFormulaBreakdown
+    ? modifier - ((attributeModifier ?? 0) + (proficiency ?? 0) + (situationalModifier ?? 0))
+    : 0;
+  const reasonDescription = (() => {
     if (!reason) return "";
     const parts = reason.split(" · ");
     if (parts.length >= 3) return parts.slice(2).join(" · ").trim();
     if (parts.length === 2 && !parts[1]?.includes("(")) return parts[1]?.trim() ?? "";
     if (parts.length === 1 && !parts[0]?.includes("(") && !parts[0]?.includes(notation)) return parts[0]?.trim() ?? "";
     return "";
-  }, [reason, notation]);
+  })();
 
   return (
     <div

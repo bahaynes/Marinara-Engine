@@ -12,7 +12,6 @@ import {
   UTILITY_SIDECAR_RATE_LIMIT,
 } from "../middleware/rate-limit.js";
 import { likenessPictureSlots } from "../services/image/pictured-cast.js";
-import { imageConnectionTakesReferences } from "../services/image/writer-reference-pictures.js";
 import { validationDetails } from "../middleware/error-handler.js";
 import {
   IMAGE_DEFAULTS_STORAGE_KEY,
@@ -98,6 +97,7 @@ import {
 } from "../services/media/atlas-cloud-video-schema.js";
 import { notFound } from "../utils/not-found.js";
 import { isRecord } from "../utils/large-json.js";
+import { imageConnectionTakesReferences } from "../services/image/writer-reference-pictures.js";
 
 const connectionImages = openMediaStore("connectionImages");
 

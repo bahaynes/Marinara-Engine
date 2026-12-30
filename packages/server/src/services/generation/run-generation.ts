@@ -542,7 +542,7 @@ import { lorebookEntryPassesContextFilters, type GameStateForScanning } from "..
 import { injectAtDepth } from "../lorebook/prompt-injector.js";
 import { stripMemoryRecallSlot } from "../prompt/memory-recall-slot.js";
 import { otherPublicFacesSlot } from "../prompt/prompt-slot.js";
-import { imagePromptCharacterLimit } from "../image/image-generation.js";
+import { imagePromptCharacterLimit } from "../media/kept-model-list.js";
 import { fitCastToPromptLimit, splitCastText } from "../image/prompt-fit.js";
 import {
   resolveChatSummaryConnection,
@@ -17397,7 +17397,7 @@ export function createGenerationRunner(
                           coveredNames: referenceResolution.appearanceNames,
                           trackerRows: turnTrackerRows,
                           includeLooks: includeCharacterAppearance && illustratorCharacterPrompts.length === 0,
-                          includeOutfits: includeCharacterAppearance || useAvatarRefs,
+                          includeOutfits: includeCharacterAppearance || Boolean(useAvatarRefs),
                         });
                         if (castLines) {
                           fullPrompt += `\n\n${castLines}`;

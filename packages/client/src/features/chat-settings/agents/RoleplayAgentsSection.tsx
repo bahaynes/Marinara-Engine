@@ -873,21 +873,21 @@ export function RoleplayAgentsSection({
                   overridden={metadata.illustratorSceneSheet === true}
                   onReset={() => updateMeta.mutate({ id: chat.id, illustratorSceneSheet: null })}
                 />
-                  <AgentChoiceSelect
-                    label={localizeUi("ui.agents.agenteditor.referencePictureTarget")}
-                    description={localizeUi(
-                      `ui.agents.agenteditor.referencePictureTargetHelp.${illustratorReferencePictureTarget}`,
-                    )}
-                    value={illustratorReferencePictureTarget}
-                    options={REFERENCE_PICTURE_TARGETS.map((target) => ({
-                      value: target,
-                      label: localizeUi(`ui.agents.agenteditor.referencePictureTargetOption.${target}`),
-                    }))}
-                    active
-                    onChange={(target) => updateMeta.mutate({ id: chat.id, illustratorReferencePictureTarget: target })}
-                    overridden={typeof metadata.illustratorReferencePictureTarget === "string"}
-                    onReset={() => updateMeta.mutate({ id: chat.id, illustratorReferencePictureTarget: null })}
-                  />
+                <AgentChoiceSelect
+                  label={localizeUi("ui.agents.agenteditor.referencePictureTarget")}
+                  description={localizeUi(
+                    `ui.agents.agenteditor.referencePictureTargetHelp.${illustratorReferencePictureTarget}`,
+                  )}
+                  value={illustratorReferencePictureTarget}
+                  options={REFERENCE_PICTURE_TARGETS.map((target) => ({
+                    value: target,
+                    label: localizeUi(`ui.agents.agenteditor.referencePictureTargetOption.${target}`),
+                  }))}
+                  active
+                  onChange={(target) => updateMeta.mutate({ id: chat.id, illustratorReferencePictureTarget: target })}
+                  overridden={typeof metadata.illustratorReferencePictureTarget === "string"}
+                  onReset={() => updateMeta.mutate({ id: chat.id, illustratorReferencePictureTarget: null })}
+                />
                 {illustratorUseAvatarReferences && renderIllustratorReferenceOutcome()}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--background)]/75 px-3 py-2 ring-1 ring-[var(--border)]">
                   <p className="min-w-0 flex-1 text-[0.625rem] leading-snug text-[var(--muted-foreground)]">

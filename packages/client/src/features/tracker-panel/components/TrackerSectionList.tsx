@@ -35,7 +35,6 @@ import { PersonaInventoryPanel } from "./sections/PersonaInventoryPanel";
 import { InventoryTrackerPanel } from "./sections/InventoryTrackerPanel";
 import { QuestTrackerPanel } from "./sections/quest-tracker/QuestTrackerPanel";
 import { WorldStatePanel } from "./sections/WorldStatePanel";
-import { useTranslation as useUiTranslation } from "react-i18next";
 
 export function TrackerSectionList({
   activeChatId,
@@ -114,7 +113,6 @@ export function TrackerSectionList({
 }) {
   const { t: localizeUi } = useUiTranslation();
   const updateAgent = useUpdateAgent();
-  const { t: localizeUi } = useUiTranslation();
   const autoGenerateCharacterAvatars = characterTrackerSettings.autoGenerateAvatars === true;
   const canGeneratePortraits = !!characterTrackerSettings.imageConnectionId;
   const { featuredCharacterCards, removeFeaturedCharacterCard, toggleFeaturedCharacterCard } =

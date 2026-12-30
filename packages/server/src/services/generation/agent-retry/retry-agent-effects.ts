@@ -64,7 +64,7 @@ import { createReplyFallbackNotifier } from "../../../routes/generate/fallback-n
 import { mediaProviderLanesEnabled } from "../../image/image-generation-queue.js";
 import { generateIllustratorImageVariants } from "../../image/illustrator-image-variants.js";
 import { createPendingGalleryImages, generatedGalleryPictureDataUrl } from "../../image/gallery-image-generation.js";
-import { imagePromptCharacterLimit } from "../../image/image-generation.js";
+import { imagePromptCharacterLimit } from "../../media/kept-model-list.js";
 import { fitCastToPromptLimit, splitCastText } from "../../image/prompt-fit.js";
 import {
   imageConnectionTakesEntryPictures,
@@ -956,6 +956,8 @@ export async function applyRetryResultEffects(args: {
               }
               requestedReferenceNames = presence.kept;
             }
+            // custom-mods: true when this picture is sent character reference images (same rule as the resolution below).
+            const useAvatarRefs = !subjectOnly && includeReferences;
             if (useAvatarRefs) {
               // custom-mods: card-less people with known looks get a portrait before their first picture.
               const cards = clipCast.chatCharacters.filter((entry) => !isIllustratorNpcCastId(entry.id));

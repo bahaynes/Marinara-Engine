@@ -1,5 +1,10 @@
-import { recordOrEmpty as asRecord } from "@marinara-engine/shared";
+import { recordOrEmpty as asRecord, resolveImageBackend } from "@marinara-engine/shared";
 import { logger } from "../../lib/logger.js";
+import {
+  shouldAllowLocalUrlsForImageConnection,
+  nanoGPTImageModels,
+  nanoGPTImagesUrl,
+} from "../image/image-generation.js";
 
 const LIST_TTL_MS = 6 * 60 * 60_000;
 const LIST_RETRY_MS = 5 * 60_000;

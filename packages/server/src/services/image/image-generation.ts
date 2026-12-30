@@ -1011,7 +1011,10 @@ function imageProviderOrigin(baseUrl: string): string | undefined {
   }
 }
 
-async function shouldAllowLocalUrlsForImageConnection(baseUrl: string, resolvedSource: string): Promise<boolean> {
+export async function shouldAllowLocalUrlsForImageConnection(
+  baseUrl: string,
+  resolvedSource: string,
+): Promise<boolean> {
   if (isImageLocalUrlsEnabled() || LOCAL_IMAGE_BACKENDS.has(resolvedSource)) return true;
 
   try {
@@ -1360,7 +1363,7 @@ function imageResultFromBase64Field(value: string): ImageGenResult {
   return { base64: value, mimeType, ext: imageExtensionFromMimeType(mimeType) };
 }
 
-function nanoGPTImagesUrl(baseUrl: string): string {
+export function nanoGPTImagesUrl(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, "");
   try {
     const parsed = new URL(trimmed);
@@ -2513,7 +2516,7 @@ function requestImageModelList(url: string, apiKey: string, request: ImageGenReq
  * NanoGPT documents `GET /v1/image-models?detailed=true` as the place to read each model's sizes and picture
  * inputs, and asks clients to cache it. A list that can't be read leaves requests as they were.
  */
-function nanoGPTImageModels(
+export function nanoGPTImageModels(
   imagesUrl: string,
   apiKey: string,
   request: ImageGenRequest,
