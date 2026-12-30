@@ -133,7 +133,8 @@ try {
   }
   assert.equal(requests.length, 2, "One narrator call per normal generation/regeneration");
 
-  // A package's events stand after all of the Game's instructions, and only they give way when the window is too small.
+  // Only a package's events give way when the window is too small, never the Game's instructions. custom-mods: the events
+  // stand just before the last message, so a new one keeps the cached system prompt.
   const phoneGame = (await chats.create({
     name: "Game with package events",
     mode: "game",
@@ -171,9 +172,19 @@ try {
     updatedAt: createdAt,
   });
   const withEvent = await gmPrompt();
-  const eventStart = `${instructions}\n\n[Recent phone activity in this scene]\n`;
-  assert.equal(withEvent.slice(0, eventStart.length), eventStart, "the instructions stay complete");
-  assert.ok(withEvent.endsWith("EVENT-END"), "the event keeps its newest part");
+  assert.equal(withEvent, instructions, "the instructions stay complete");
+  const eventMessages = requests.at(-1)!.filter((message) => message.content.includes("[Recent phone activity"));
+  assert.equal(eventMessages.length, 1);
+  assert.equal(eventMessages[0]!.role, "user");
+  assert.match(eventMessages[0]!.content, /EVENT-END/u, "the event keeps its newest part");
+  assert.ok(eventMessages[0]!.content.length < 9000 * 23, "and gives way");
+  assert.match(
+    requests
+      .at(-1)!
+      .map((message) => message.content)
+      .join("\n"),
+    /EVENT-END[\s\S]*I pick up the phone\./u,
+  );
 } finally {
   await provider.close();
   await app.close();
