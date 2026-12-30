@@ -145,6 +145,17 @@ assert m.out("merge-base", "HEAD", up) == reached and "const a = 2;" in m.read_i
 reply = "SUMMARY: both\\n<<<RESOLVED>>>\\nconst a = 2; // 3\\n<<<END_RESOLVED>>>"
 reached, _, blocked, _ = m.advance(reached, up, m.OPENCODE_MODEL, log)
 assert reached == up and blocked is None and "const a = 2; // 3" in m.read_if_exists("clash.ts"), blocked
+m.fork_file_broken = lambda path: False
+conflict = "<<<<<<< HEAD\\n  a(1,\\n    2);\\n||||||| base\\n  if (x) {\\n  a(1,\\n  }\\n=======\\n  if (x) {\\n  a(1,\\n  fork();\\n  }\\n>>>>>>> fork\\n"
+open(repo + "/clash.ts", "w").write(conflict)
+m.validate_resolved_file = lambda path: "syntax error" if "a(1,\\n  fork();" in m.read_if_exists(path) else None
+m.git("update-ref", "REBASE_HEAD", "HEAD")
+import io
+reply = "SUMMARY: moved\\n<<<RESOLVED>>>\\n  a(1,\\n    2);\\n  fork();\\n<<<END_RESOLVED>>>"
+m.resolve_file("clash.ts", "fork", "x", fallback, io.StringIO())
+assert "2);\\n  fork();" in m.read_if_exists("clash.ts"), "a line the text rule misplaced goes to the model"
+stuck = m.format_discord("GREEN: rebased, up to upstream abc (436 newer commits left out)\\nBlocked by upstream commit x", "", up, 610, [], [], "")
+assert "STUCK" in stuck and "436" in stuck and "GREEN" not in stuck, stuck
 `.replace("sys_steps", JSON.stringify(steps));
   execFileSync("python3", ["-I", "-c", advance, repo, script, base, steps.at(-1)], {
     stdio: ["ignore", "inherit", "inherit"],

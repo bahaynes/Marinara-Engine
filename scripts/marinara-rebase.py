@@ -798,7 +798,7 @@ def fork_file_broken(path):
         return subprocess.run(["node", "-e", TS_PARSE_CHECK, TS_MODULE, f.name], capture_output=True, timeout=60).returncode != 0
 
 
-def resolve_file(path, commit, model, ask, logf):
+def resolve_file(path, commit, model, ask, logf, replant=True):
     """Resolves every conflict hunk of one file with the text rules, then ask(messages) for the rest, and writes it.
     Returns (summaries, model calls). Raises RuntimeError, with the file as it was, when a hunk can't be resolved."""
     full, original = os.path.join(WORK, path), read_if_exists(path)
@@ -810,7 +810,7 @@ def resolve_file(path, commit, model, ask, logf):
     if not initial_hunks:
         raise RuntimeError(f"malformed or missing conflict markers in {path}")
     num_hunks = len(initial_hunks)
-    last, imports = None, False
+    last, imports, replanted = None, False, False
 
     def attempt(messages, label, idx, lines, h):
         reply, usage, finish = ask(messages)
@@ -830,12 +830,13 @@ def resolve_file(path, commit, model, ask, logf):
                           (lambda x: x["head"] if fork_already_in_head(x) else None,
                            "upstream side kept; it already has the fork's lines"),
                           (lambda x: x["head"] if in_import_block(x, lines) else None, "imports merged by name"),
-                          (replant_insertions, "fork's inserted and deleted lines applied to upstream's version")):
+                          (replant_insertions if replant else lambda x: None, "fork's inserted and deleted lines applied to upstream's version")):
             settled = rule(h)
             if settled is not None:
                 break
         if settled is not None:
             imports = imports or why == "imports merged by name"
+            replanted = replanted or rule is replant_insertions
             text = "".join(lines[:h["start"]]) + settled + "".join(lines[h["end"]:])
             summaries.append(f"- {path} (hunk {idx}): {why}")
             logf.write(json.dumps({"path": path, "hunk": idx, "settled": why}) + "\n")
@@ -868,6 +869,11 @@ def resolve_file(path, commit, model, ask, logf):
     err = validate_resolved_file(path)
     if err and "syntax error" in err and fork_file_broken(path):
         err = None  # the fork commit itself doesn't parse and a later one repairs it; the type check judges the result
+    if err and replanted:  # the text rule put a line in the wrong place, and would again for the fallback: ask the model
+        open(full, "w", encoding="utf-8").write(original)
+        logf.write(json.dumps({"path": path, "replant_undone": err}) + "\n")
+        done, calls = resolve_file(path, commit, model, ask, logf, replant=False)
+        return done, turns + calls
     if err and num_hunks == 1 and last is not None:
         messages, reply, lines, h = last
         messages += [{"role": "assistant", "content": reply},
@@ -2025,6 +2031,9 @@ def format_discord(status, deployed, up, new_up, log, changed, tests):
         emoji, headline = "❌", "REBASE FAILED"
     elif first.startswith("GREEN") and "left out" not in first and not deployed.startswith(("ROLLED", "NOT DEPLOYED", "PUSH FAILED")):
         emoji, headline = "✅", first
+    elif first.startswith("GREEN") and "left out" in first:  # "GREEN" hid that the Engine stood still for nights (2026-12-30)
+        left = re.search(r"\((\d+) newer commits left out\)", first)
+        emoji, headline = "🛑", f"STUCK, needs a fix: {left[1] if left else 'some'} upstream commits not merged"
     else:
         emoji, headline = "⚠️", first
 
