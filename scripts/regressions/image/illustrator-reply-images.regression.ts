@@ -657,7 +657,7 @@ try {
     [plate],
   );
   assert.deepEqual(told(), { names: undefined, stylePicture: true, styleBlock: false }, "and its writer is told of it");
-  // [illustrate]: the storyteller names the cast. The Illustrator also draws this first reply on its own, with nobody.
+  // [illustrate]: the storyteller names the cast. custom-mods: the automatic Illustrator then leaves this reply to it.
   const commandChat = await sheetChat({
     illustratorUseAvatarReferences: false,
     roleplayCommandsEnabled: true,
@@ -665,10 +665,10 @@ try {
   });
   storyReply = '[illustrate: subject="the rain" characters="Cora Vale, Dane Holt"] The rain keeps falling.';
   writerCharacters = [];
-  await drawn("/api/generate/", { chatId: commandChat.id, userMessage: "It rains." }, 2);
+  await drawn("/api/generate/", { chatId: commandChat.id, userMessage: "It rains." });
   assert.deepEqual(
     [...novelAi].sort((a, b) => a.length - b.length),
-    [[plate], [plate, likeness("sheet")]],
+    [[plate, likeness("sheet")]],
     "[illustrate] sends the sheet of the card it names",
   );
   assert.deepEqual(told(), sheetTold, "and its writer is told of it, not of Dane");

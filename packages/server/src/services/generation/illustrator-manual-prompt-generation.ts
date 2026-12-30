@@ -353,7 +353,7 @@ export function buildManualIllustratorPromptMessages(args: {
       : sceneSheet
         ? MANUAL_SCENE_SHEET_PROMPT
         : MANUAL_ILLUSTRATION_SYSTEM_PROMPT,
-    ...buildIllustratorLookBlocks(args.context, args.styleInstruction, gameImageStylePrompt),
+    ...(sceneSheet ? [] : buildIllustratorLookBlocks(args.context, args.styleInstruction, gameImageStylePrompt)),
     gameImageStylePrompt ? buildGameImageInstructionsBlock(gameImageStylePrompt) : "",
     buildLoreBlock(args.context, contextSources),
     buildIllustratorCharacterPromptInstructionBlock(args.characterPromptInstruction),

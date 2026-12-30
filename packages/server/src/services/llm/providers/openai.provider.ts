@@ -1917,6 +1917,8 @@ export class OpenAIProvider extends BaseLLMProvider {
         body.reasoning_effort = options.reasoningEffort;
       } else if (
         this.isLocalInferenceEndpoint() &&
+        // A model that cannot stop thinking takes its effort below, on a local server too.
+        documented?.effortOff !== false &&
         options.enableThinking === true &&
         this.shouldSendParameter(options, "reasoningEffort") &&
         this.hasActiveReasoningEffort(options.reasoningEffort)
